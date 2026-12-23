@@ -6,6 +6,8 @@
 
 Отдельный проект и репозиторий: `/private/var/www/rinat/logoped`.
 
+Сайт: https://garageinc.github.io/logoped/
+
 ## Запуск
 
 ```bash

@@ -5,7 +5,9 @@ alwaysApply: true
 
 # Мамин кабинет
 
-Проект и git-репозиторий живут в `/private/var/www/rinat/logoped`. В резюме `resume-website` его не встраивай.
+Проект и git-репозиторий живут в `/private/var/www/rinat/logoped`. Деплой идёт на GitHub Pages: https://garageinc.github.io/logoped/
+
+В резюме `resume-website` его не встраивай.
 
 Главная цель: помочь мамам. На рабочем столе держи поиск няни и логопедию.
 
