@@ -1,0 +1,12 @@
+---
+description: Cover cabinet cases with integration and mock tests
+alwaysApply: true
+---
+
+# Тесты кабинета
+
+Новый или изменённый кейс закрывай тестом в той же задаче. Мок закрывает чистую логику и ошибки. Интеграционный тест рендерит экран и мокает Supabase, PeerJS, камеру и `localStorage`.
+
+Живой PeerJS и облако в тестах не поднимай. `bun run test` должен проходить вместе с `bun run build`.
+
+Пример: фильтр нянь проверяй моком в `nannies.test.ts`, отправку заявки с моком `submitNannyRequest` проверяй интеграционно на панели Няни.

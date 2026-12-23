@@ -34,6 +34,11 @@ export function inviteLink(room: string) {
 
 export function chatInviteLink(room: string) {
   const url = new URL(window.location.href);
+  if (room.startsWith('MamaKabinet-')) {
+    url.searchParams.delete('chat');
+    url.searchParams.set('room', room);
+    return url.toString();
+  }
   url.searchParams.delete('room');
   url.searchParams.set('chat', room);
   return url.toString();

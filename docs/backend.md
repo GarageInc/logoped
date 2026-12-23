@@ -4,13 +4,23 @@
 
 Таблицы закрыты. Браузер вызывает только функции:
 
-- `list_checked_nannies` отдаёт проверенные анкеты без контакта
+- `list_checked_nannies` отдаёт проверенные анкеты без контакта, с городом
 - `submit_nanny` принимает анкету с `checked = false`
 - `submit_nanny_request` принимает заявку мамы
 - `submit_booking` принимает запись к логопеду
-- `list_chat_messages` и `send_chat_message` работают по коду комнаты `MamaChat-...`
+- `list_chat_messages` и `send_chat_message` работают по коду `MamaChat-...` или `MamaKabinet-...`
+- `track_event` пишет визит и действие без имени, телефона и текста сообщений
 
-Контакт няни, заявки и записи с сайта не читаются. Их смотрят в кабинете Supabase.
+Контакт няни, заявки и записи обычный посетитель с сайта не читает. Команда смотрит их в админке `/admin` после входа. Без входа эти функции отвечают отказом.
+
+Админские функции:
+- `admin_whoami` подтверждает, что вошедший есть в `admin_users`
+- `admin_list_nanny_requests`, `admin_list_bookings`, `admin_list_nannies`
+- `admin_set_nanny_checked` отмечает анкету проверенной
+- `admin_list_chat_rooms`, `admin_list_chat_messages`
+- `admin_list_visitors`
+
+Почта и пароль первого входа лежат в `.env.admin.local`. Этот файл в git не кладут.
 
 ## Облако
 
@@ -34,7 +44,7 @@ npx supabase db reset
 
 ## Проверка анкеты
 
-В таблице `nannies` поставьте `checked = true` только после проверки. До этого анкета в поиск не попадает. Контакт лежит в `nanny_contacts`. Заявки мам лежат в `nanny_requests`, записи к логопеду в `bookings`.
+В админке нажмите **Отметить проверенной**. До этого анкета в поиск не попадает. Контакт лежит в `nanny_contacts`. Заявки мам лежат в `nanny_requests`, записи к логопеду в `bookings`.
 
 ## Публичный сайт
 

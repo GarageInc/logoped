@@ -29,7 +29,53 @@ export function createPeer(id?: string) {
   return id ? new Peer(id, PEER_OPTIONS) : new Peer(PEER_OPTIONS);
 }
 
+export function sleep(ms: number) {
+  return new Promise<void>((resolve) => {
+    window.setTimeout(resolve, ms);
+  });
+}
+
+export function errorHay(error: unknown) {
+  const message = error instanceof Error ? error.message : '';
+  const type = error && typeof error === 'object' && 'type' in error ? String((error as { type?: string }).type) : '';
+  return `${type} ${message}`.toLowerCase();
+}
+
+export function isUnavailableId(error: unknown) {
+  const hay = errorHay(error);
+  return hay.includes('unavailable-id') || hay.includes('is taken');
+}
+
+export function isCameraError(error: unknown) {
+  const hay = errorHay(error);
+  return (
+    hay.includes('permission') ||
+    hay.includes('notallowed') ||
+    hay.includes('denied') ||
+    hay.includes('notfound') ||
+    hay.includes('notreadable') ||
+    hay.includes('device')
+  );
+}
+
+export function listDataConnections(peer: Peer) {
+  const bag = peer.connections as Record<string, Array<DataConnection | { type?: string }>>;
+  const found: DataConnection[] = [];
+  for (const list of Object.values(bag ?? {})) {
+    for (const item of list ?? []) {
+      if (item && (item as DataConnection).type === 'data') found.push(item as DataConnection);
+    }
+  }
+  return found;
+}
+
+export function existingDataConnection(peer: Peer, room: string) {
+  const matches = listDataConnections(peer).filter((conn) => !room || conn.peer === room || !conn.peer);
+  return matches.find((conn) => conn.open) ?? matches[0] ?? null;
+}
+
 export function waitForPeer(peer: Peer) {
+  if (peer.open) return Promise.resolve();
   return new Promise<void>((resolve, reject) => {
     const onOpen = () => {
       cleanup();
@@ -48,10 +94,78 @@ export function waitForPeer(peer: Peer) {
   });
 }
 
+export function reconnectPeer(peer: Peer) {
+  if (peer.destroyed) return false;
+  if (!peer.disconnected) return true;
+  try {
+    peer.reconnect();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function watchIce(call: MediaConnection, onBad: () => void) {
+  let stopped = false;
+  let detachPc: () => void = () => undefined;
+
+  const notify = () => {
+    if (stopped) return;
+    onBad();
+  };
+
+  const onIce = (state: RTCIceConnectionState) => {
+    if (state === 'disconnected' || state === 'failed' || state === 'closed') notify();
+  };
+
+  call.on('iceStateChanged', onIce);
+
+  const attachPc = () => {
+    detachPc();
+    const pc = call.peerConnection;
+    if (!pc) return;
+    const onPc = () => {
+      const ice = pc.iceConnectionState;
+      const conn = pc.connectionState;
+      if (
+        ice === 'disconnected' ||
+        ice === 'failed' ||
+        ice === 'closed' ||
+        conn === 'disconnected' ||
+        conn === 'failed' ||
+        conn === 'closed'
+      ) {
+        notify();
+      }
+    };
+    pc.addEventListener('iceconnectionstatechange', onPc);
+    pc.addEventListener('connectionstatechange', onPc);
+    detachPc = () => {
+      pc.removeEventListener('iceconnectionstatechange', onPc);
+      pc.removeEventListener('connectionstatechange', onPc);
+    };
+  };
+
+  attachPc();
+  const poll = window.setInterval(() => {
+    if (stopped) return;
+    if (!call.peerConnection) return;
+    attachPc();
+    window.clearInterval(poll);
+  }, 250);
+  const pollStop = window.setTimeout(() => window.clearInterval(poll), 10000);
+
+  return () => {
+    stopped = true;
+    window.clearInterval(poll);
+    window.clearTimeout(pollStop);
+    call.off('iceStateChanged', onIce);
+    detachPc();
+  };
+}
+
 export function peerErrorText(error: unknown, fallback: string) {
-  const message = error instanceof Error ? error.message : '';
-  const type = error && typeof error === 'object' && 'type' in error ? String((error as { type?: string }).type) : '';
-  const hay = `${type} ${message}`.toLowerCase();
+  const hay = errorHay(error);
   if (hay.includes('unavailable-id') || hay.includes('is taken')) {
     return 'Эта комната уже открыта в другом браузере. Создайте новую или подождите.';
   }
@@ -60,6 +174,9 @@ export function peerErrorText(error: unknown, fallback: string) {
   }
   if (hay.includes('network') || hay.includes('socket') || hay.includes('lost connection')) {
     return 'Нет связи с сервером соединения. Проверьте интернет и попробуйте ещё раз.';
+  }
+  if (hay.includes('disconnected') || hay.includes('reconnect')) {
+    return 'Связь с сервером соединения оборвалась. Восстанавливаем.';
   }
   if (hay.includes('browser-incompatible')) {
     return 'Этот браузер не умеет прямой созвон. Откройте сайт в Chrome, Safari или Firefox.';

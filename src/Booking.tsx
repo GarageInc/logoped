@@ -1,0 +1,101 @@
+import { useState } from 'react';
+import { track } from './analytics';
+import { backendConfigured, submitBooking } from './backend';
+import { copyText } from './clipboard';
+import { LocalOnlyNote } from './LocalOnlyNote';
+import { DEFAULT_CITY } from './nannies';
+import { readLocal, writeLocal } from './storage';
+
+const BOOKING_KEY = 'logoped-booking';
+
+export function BookingPanel() {
+  const shared = backendConfigured();
+  const [name, setName] = useState('');
+  const [contact, setContact] = useState('');
+  const [city, setCity] = useState(DEFAULT_CITY);
+  const [when, setWhen] = useState('');
+  const [note, setNote] = useState('');
+  const [saved, setSaved] = useState(() => readLocal(BOOKING_KEY) ?? '');
+  const canCopy = saved.includes('Контакт:') && !saved.includes('Заявку отправили команде');
+
+  const submit = async () => {
+    if (!name.trim() || !contact.trim() || !city.trim()) {
+      setSaved('Укажите имя, город и как с вами связаться.');
+      return;
+    }
+    const text = [
+      `Заявка: ${name.trim()}`,
+      `Город: ${city.trim()}`,
+      `Контакт: ${contact.trim()}`,
+      when.trim() ? `Когда удобно: ${when.trim()}` : '',
+      note.trim(),
+    ]
+      .filter(Boolean)
+      .join('\n');
+    const localOk = writeLocal(BOOKING_KEY, text);
+    if (shared) {
+      const sent = await submitBooking({
+        name: name.trim(),
+        contact: contact.trim(),
+        when: when.trim(),
+        note: note.trim(),
+        city: city.trim(),
+      });
+      if (sent) {
+        track('submit_booking');
+        setSaved(`${text}\n\nЗаявку отправили команде.`);
+        return;
+      }
+    }
+    if (!localOk) {
+      setSaved('Не получилось сохранить заявку. Скопируйте текст и пришлите в поддержку.');
+      return;
+    }
+    track('submit_booking');
+    setSaved(text);
+  };
+
+  return (
+    <div className="panel">
+      <h2>Запись на занятие</h2>
+      <LocalOnlyNote
+        extra={
+          shared
+            ? 'Заявку увидит команда. Созвон заявку сам не отправляет.'
+            : 'Логопед не увидит заявку, пока вы сами не пришлёте текст в поддержку. Созвон заявку сам не отправляет.'
+        }
+      />
+      <label className="field">
+        Имя
+        <input value={name} onChange={(event) => setName(event.target.value)} maxLength={80} />
+      </label>
+      <label className="field">
+        Телефон или Telegram
+        <input value={contact} onChange={(event) => setContact(event.target.value)} maxLength={80} />
+      </label>
+      <label className="field">
+        Город
+        <input value={city} onChange={(event) => setCity(event.target.value)} maxLength={80} />
+      </label>
+      <label className="field">
+        Когда удобно
+        <input value={when} onChange={(event) => setWhen(event.target.value)} placeholder="Будни после 17:00" />
+      </label>
+      <label className="field">
+        Что беспокоит
+        <textarea value={note} onChange={(event) => setNote(event.target.value)} rows={4} />
+      </label>
+      <div className="dialog-actions">
+        <button type="button" className="xp-btn is-primary" onClick={() => void submit()}>
+          {shared ? 'Отправить заявку' : 'Сохранить заявку'}
+        </button>
+        {canCopy && (
+          <button type="button" className="xp-btn" onClick={() => void copyText(saved)}>
+            Скопировать текст
+          </button>
+        )}
+      </div>
+      {saved && <pre className="saved-note">{saved}</pre>}
+    </div>
+  );
+}

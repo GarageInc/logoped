@@ -1,9 +1,12 @@
+import { readLocal, writeLocal } from './storage';
+
 export type ChildAge = '0-1' | '1-3' | '3-7' | '7+';
 export type Schedule = 'morning' | 'day' | 'evening' | 'weekend' | 'full';
 
 export interface Nanny {
   id: string;
   name: string;
+  city: string;
   district: string;
   ages: ChildAge[];
   schedule: Schedule[];
@@ -16,7 +19,57 @@ export interface Nanny {
   contact?: string;
 }
 
+export const DEFAULT_CITY = 'Казань';
+
 export const DISTRICTS = ['Вахитовский', 'Советский', 'Приволжский', 'Ново-Савиновский', 'Кировский', 'Московский'];
+
+export function isKazanCity(city: string) {
+  return city.trim().toLocaleLowerCase('ru-RU') === DEFAULT_CITY.toLocaleLowerCase('ru-RU');
+}
+
+export function sameCity(left: string, right: string) {
+  return left.trim().toLocaleLowerCase('ru-RU') === right.trim().toLocaleLowerCase('ru-RU');
+}
+
+export function usesKazanDistricts(city: string) {
+  const trimmed = city.trim();
+  return !trimmed || isKazanCity(trimmed);
+}
+
+export function yearsLabel(years: number) {
+  if (years === 1) return 'год';
+  if (years < 5) return 'года';
+  return 'лет';
+}
+
+export type NannyFilters = {
+  query: string;
+  city: string;
+  district: string;
+  age: ChildAge | '';
+  schedule: Schedule | '';
+  maxRate: string;
+};
+
+export function filterNannies(nannies: Nanny[], filters: NannyFilters) {
+  return nannies.filter((nanny) => {
+    const hay = `${nanny.name} ${nanny.city} ${nanny.district} ${nanny.about} ${nanny.duties.join(' ')}`.toLowerCase();
+    if (filters.query.trim() && !hay.includes(filters.query.trim().toLowerCase())) return false;
+    if (filters.city.trim() && !sameCity(nanny.city, filters.city)) return false;
+    if (filters.district.trim()) {
+      const wanted = filters.district.trim().toLowerCase();
+      if (usesKazanDistricts(filters.city)) {
+        if (nanny.district !== filters.district.trim()) return false;
+      } else if (!nanny.district.toLowerCase().includes(wanted)) {
+        return false;
+      }
+    }
+    if (filters.age && !nanny.ages.includes(filters.age)) return false;
+    if (filters.schedule && !nanny.schedule.includes(filters.schedule)) return false;
+    if (filters.maxRate && nanny.rate > Number(filters.maxRate)) return false;
+    return true;
+  });
+}
 
 export const AGE_LABEL: Record<ChildAge, string> = {
   '0-1': 'до 1 года',
@@ -37,6 +90,7 @@ export const demoNannies: Nanny[] = [
   {
     id: 'demo-anna',
     name: 'Анна',
+    city: 'Казань',
     district: 'Вахитовский',
     ages: ['1-3', '3-7'],
     schedule: ['day', 'evening'],
@@ -50,6 +104,7 @@ export const demoNannies: Nanny[] = [
   {
     id: 'demo-maria',
     name: 'Мария',
+    city: 'Казань',
     district: 'Советский',
     ages: ['0-1', '1-3'],
     schedule: ['morning', 'day', 'full'],
@@ -63,6 +118,7 @@ export const demoNannies: Nanny[] = [
   {
     id: 'demo-elena',
     name: 'Елена',
+    city: 'Казань',
     district: 'Ново-Савиновский',
     ages: ['3-7', '7+'],
     schedule: ['evening', 'weekend'],
@@ -76,6 +132,7 @@ export const demoNannies: Nanny[] = [
   {
     id: 'demo-olga',
     name: 'Ольга',
+    city: 'Казань',
     district: 'Приволжский',
     ages: ['1-3', '3-7', '7+'],
     schedule: ['day', 'full', 'weekend'],
@@ -89,6 +146,7 @@ export const demoNannies: Nanny[] = [
   {
     id: 'demo-dina',
     name: 'Дина',
+    city: 'Казань',
     district: 'Кировский',
     ages: ['0-1'],
     schedule: ['morning', 'evening'],
@@ -108,6 +166,7 @@ function isPostedNanny(value: unknown): value is Nanny {
     typeof item.id === 'string' &&
     typeof item.name === 'string' &&
     typeof item.district === 'string' &&
+    (item.city === undefined || typeof item.city === 'string') &&
     Array.isArray(item.ages) &&
     Array.isArray(item.schedule) &&
     typeof item.rate === 'number' &&
@@ -121,10 +180,12 @@ function isPostedNanny(value: unknown): value is Nanny {
 
 export function loadPostedNannies(): Nanny[] {
   try {
-    const raw = localStorage.getItem('mama-nannies');
+    const raw = readLocal('mama-nannies');
     if (!raw) return [];
     const parsed = JSON.parse(raw) as unknown;
-    return Array.isArray(parsed) ? parsed.filter(isPostedNanny) : [];
+    return Array.isArray(parsed)
+      ? parsed.filter(isPostedNanny).map((item) => ({ ...item, city: item.city?.trim() || DEFAULT_CITY }))
+      : [];
   } catch {
     return [];
   }
@@ -133,7 +194,7 @@ export function loadPostedNannies(): Nanny[] {
 export function savePostedNanny(nanny: Nanny) {
   try {
     const next = [nanny, ...loadPostedNannies().filter((item) => item.id !== nanny.id)];
-    localStorage.setItem('mama-nannies', JSON.stringify(next));
+    if (!writeLocal('mama-nannies', JSON.stringify(next))) return false;
     return true;
   } catch {
     return false;

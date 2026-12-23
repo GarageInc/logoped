@@ -1,5 +1,7 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import type { ChildAge, Nanny, Schedule } from './nannies';
+import { randomHex } from './ids';
+import { DEFAULT_CITY, type ChildAge, type Nanny, type Schedule } from './nannies';
+import { readLocal, writeLocal } from './storage';
 
 const url = import.meta.env.VITE_SUPABASE_URL?.trim() ?? '';
 const key = import.meta.env.VITE_SUPABASE_ANON_KEY?.trim() ?? '';
@@ -23,6 +25,7 @@ function getClient() {
 type CheckedNannyRow = {
   id: string;
   name: string;
+  city?: string;
   district: string;
   ages: ChildAge[];
   schedule: Schedule[];
@@ -42,6 +45,7 @@ export async function fetchCheckedNannies(): Promise<Nanny[] | null> {
     .map((row) => ({
       id: row.id,
       name: row.name,
+      city: typeof row.city === 'string' && row.city.trim() ? row.city : DEFAULT_CITY,
       district: row.district,
       ages: row.ages,
       schedule: row.schedule,
@@ -66,6 +70,7 @@ export async function submitNanny(nanny: Nanny) {
     p_rate: nanny.rate,
     p_about: nanny.about,
     p_contact: nanny.contact,
+    p_city: nanny.city || DEFAULT_CITY,
   });
   return !error && data === true;
 }
@@ -73,6 +78,7 @@ export async function submitNanny(nanny: Nanny) {
 export async function submitNannyRequest(input: {
   nannyId: string;
   nannyName: string;
+  city: string;
   district: string;
   momName: string;
   contact: string;
@@ -87,11 +93,12 @@ export async function submitNannyRequest(input: {
     p_mom_name: input.momName,
     p_contact: input.contact,
     p_note: input.note,
+    p_city: input.city || DEFAULT_CITY,
   });
   return !error && data === true;
 }
 
-export async function submitBooking(input: { name: string; contact: string; when: string; note: string }) {
+export async function submitBooking(input: { name: string; contact: string; when: string; note: string; city: string }) {
   const db = getClient();
   if (!db) return false;
   const { data, error } = await db.rpc('submit_booking', {
@@ -99,6 +106,7 @@ export async function submitBooking(input: { name: string; contact: string; when
     p_contact: input.contact,
     p_when: input.when,
     p_note: input.note,
+    p_city: input.city || DEFAULT_CITY,
   });
   return !error && data === true;
 }
@@ -148,22 +156,24 @@ export async function sendChatMessage(input: {
   return !error && data === true;
 }
 
+export async function trackEvent(input: { visitorKey: string; event: string }) {
+  const db = getClient();
+  if (!db) return false;
+  const { data, error } = await db.rpc('track_event', {
+    p_visitor_key: input.visitorKey,
+    p_event: input.event,
+  });
+  return !error && data === true;
+}
+
 export function chatSenderKey() {
-  try {
-    const existing = localStorage.getItem('mama-chat-sender');
-    if (existing && existing.length >= 8 && existing.length <= 64) return existing;
-    const bytes = new Uint8Array(12);
-    crypto.getRandomValues(bytes);
-    const next = Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
-    localStorage.setItem('mama-chat-sender', next);
-    return next;
-  } catch {
-    return `guest-${Date.now()}`;
-  }
+  const existing = readLocal('mama-chat-sender');
+  if (existing && existing.length >= 8 && existing.length <= 64) return existing;
+  const next = randomHex(12);
+  if (writeLocal('mama-chat-sender', next)) return next;
+  return `guest-${Date.now()}`;
 }
 
 export function makeNannyId() {
-  const bytes = new Uint8Array(8);
-  crypto.getRandomValues(bytes);
-  return `nanny-${Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('')}`;
+  return `nanny-${randomHex(8)}`;
 }
