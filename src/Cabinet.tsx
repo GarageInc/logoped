@@ -1,4 +1,5 @@
 import { clinic } from './config';
+import { useCompact } from './compact';
 
 export function CabinetPanel({
   onOpenCall,
@@ -7,10 +8,34 @@ export function CabinetPanel({
   onOpenCall: () => void;
   onOpenNannies: () => void;
 }) {
+  const compact = useCompact();
+  const doors = (
+    <div className="home-cards">
+      <article>
+        <h3>Няня</h3>
+        <p>
+          Подберите человека по городу, району, возрасту ребёнка, графику и ставке. В списке пока примеры анкет, живые
+          няни появятся после проверки.
+        </p>
+        <button type="button" className="xp-btn is-primary" onClick={onOpenNannies}>
+          Найти няню
+        </button>
+      </article>
+      <article>
+        <h3>Логопед</h3>
+        <p>Занятие идёт с живым логопедом по видеосвязи. Комнату открывает специалист и присылает ссылку.</p>
+        <button type="button" className="xp-btn" onClick={onOpenCall}>
+          Открыть созвон
+        </button>
+      </article>
+    </div>
+  );
+
   return (
     <div className="panel">
       <h2>{clinic.name}</h2>
       <p className="panel-role">Помощь мамам</p>
+      {compact && doors}
       <p className="panel-lead">
         Сервис важен, потому что маме нужен живой человек рядом с ребёнком и на занятии. Мы сами логопеды и сами делаем
         эту платформу.
@@ -25,25 +50,7 @@ export function CabinetPanel({
         Примеры анкет и текущие районы нянь сейчас казанские. Запись к логопеду и поиск няни можно оставить с городом,
         который укажете в форме.
       </p>
-      <div className="home-cards">
-        <article>
-          <h3>Няня</h3>
-          <p>
-            Подберите человека по городу, району, возрасту ребёнка, графику и ставке. В списке пока примеры анкет, живые
-            няни появятся после проверки.
-          </p>
-          <button type="button" className="xp-btn is-primary" onClick={onOpenNannies}>
-            Найти няню
-          </button>
-        </article>
-        <article>
-          <h3>Логопед</h3>
-          <p>Занятие идёт с живым логопедом по видеосвязи. Комнату открывает специалист и присылает ссылку.</p>
-          <button type="button" className="xp-btn" onClick={onOpenCall}>
-            Открыть созвон
-          </button>
-        </article>
-      </div>
+      {!compact && doors}
     </div>
   );
 }

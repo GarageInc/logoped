@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { track } from './analytics';
+import { useCompact } from './compact';
 import { backendConfigured, fetchCheckedNannies, makeNannyId, submitNanny, submitNannyRequest } from './backend';
 import { LocalOnlyNote } from './LocalOnlyNote';
 import {
@@ -51,6 +52,9 @@ export function NanniesPanel() {
   const [postSchedule, setPostSchedule] = useState<Schedule[]>(['day']);
   const [postSaved, setPostSaved] = useState('');
   const [postCopy, setPostCopy] = useState('');
+  const compact = useCompact();
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [detailOpen, setDetailOpen] = useState(false);
   const cityChoices = Array.from(new Set([DEFAULT_CITY, ...nannies.map((item) => item.city).filter(Boolean)]));
   const filtered = filterNannies(nannies, { query, city, district, age, schedule, maxRate });
   const selected = filtered.find((item) => item.id === selectedId) ?? filtered[0] ?? null;
@@ -71,6 +75,11 @@ export function NanniesPanel() {
       alive = false;
     };
   }, []);
+
+  useEffect(() => {
+    if (!compact || !detailOpen || !selectedId) return;
+    if (!filtered.some((item) => item.id === selectedId)) setDetailOpen(false);
+  }, [compact, detailOpen, filtered, selectedId]);
 
   const sendRequest = async () => {
     if (!selected) return;
@@ -200,11 +209,11 @@ export function NanniesPanel() {
           <LocalOnlyNote extra={shared ? 'Другие посетители эту анкету не увидят, пока её не проверят.' : 'Другие посетители эту анкету не увидят.'} />
           <label className="field">
             Имя
-            <input value={postName} onChange={(event) => setPostName(event.target.value)} />
+            <input value={postName} onChange={(event) => setPostName(event.target.value)} autoComplete="name" />
           </label>
           <label className="field">
             Телефон или Telegram
-            <input value={postContact} onChange={(event) => setPostContact(event.target.value)} />
+            <input value={postContact} onChange={(event) => setPostContact(event.target.value)} autoComplete="tel" />
           </label>
           <label className="field">
             Город
@@ -224,7 +233,7 @@ export function NanniesPanel() {
           </label>
           <label className="field">
             Ставка, ₽/час
-            <input value={postRate} onChange={(event) => setPostRate(event.target.value)} />
+            <input value={postRate} onChange={(event) => setPostRate(event.target.value)} inputMode="numeric" />
           </label>
           <fieldset className="field">
             <legend>Возраст детей</legend>
@@ -256,24 +265,35 @@ export function NanniesPanel() {
             О себе
             <textarea value={postAbout} onChange={(event) => setPostAbout(event.target.value)} rows={4} />
           </label>
-          <button type="button" className="xp-btn is-primary" onClick={() => void postNanny()}>
-            {shared ? 'Отправить анкету' : 'Сохранить анкету'}
-          </button>
+          <div className="nanny-card-actions">
+            <button type="button" className="xp-btn is-primary" onClick={() => void postNanny()}>
+              {shared ? 'Отправить анкету' : 'Сохранить анкету'}
+            </button>
+          </div>
           {postSaved && <p className="status-line">{postSaved}</p>}
           <SavedNote text={postCopy} canCopy={Boolean(postCopy)} copyLabel="Скопировать анкету" />
         </div>
       ) : (
         <>
-          <p className="nanny-note">
-            Нянь проверяем до знакомства с семьёй. Сейчас в списке примеры анкет, чтобы было видно, как устроен поиск.
-            Примеры и текущие районы казанские.
-          </p>
+          {!(compact && detailOpen) && (
+            <p className="nanny-note">Нянь проверяем до знакомства с семьёй.</p>
+          )}
+          {compact && !detailOpen && (
+            <div className="nanny-filter-toggle">
+              <button type="button" className="xp-btn" onClick={() => setFiltersOpen((value) => !value)}>
+                {filtersOpen ? 'Скрыть фильтры' : 'Фильтры'}
+              </button>
+            </div>
+          )}
+          {!(compact && detailOpen) && (
           <div className="nanny-filters">
             <label className="filter-field">
               Поиск
               <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Имя, город, район, навык" />
             </label>
-            <label className="filter-field filter-city">
+            {(!compact || filtersOpen) && (
+            <>
+            <label className="filter-field filter-city nanny-filter-extra">
               Город
               <input
                 value={city}
@@ -294,7 +314,7 @@ export function NanniesPanel() {
                 ))}
               </datalist>
             </label>
-            <label className="filter-field filter-district">
+            <label className="filter-field filter-district nanny-filter-extra">
               Район
               {usesKazanDistricts(city) ? (
                 <select value={district} onChange={(event) => setDistrict(event.target.value)}>
@@ -307,7 +327,7 @@ export function NanniesPanel() {
                 <input value={district} onChange={(event) => setDistrict(event.target.value)} placeholder="Район" maxLength={40} />
               )}
             </label>
-            <label className="filter-field">
+            <label className="filter-field nanny-filter-extra">
               Возраст
               <select value={age} onChange={(event) => setAge(event.target.value as ChildAge | '')}>
                 <option value="">Любой возраст</option>
@@ -318,7 +338,7 @@ export function NanniesPanel() {
                 ))}
               </select>
             </label>
-            <label className="filter-field">
+            <label className="filter-field nanny-filter-extra">
               График
               <select value={schedule} onChange={(event) => setSchedule(event.target.value as Schedule | '')}>
                 <option value="">Любой график</option>
@@ -329,12 +349,20 @@ export function NanniesPanel() {
                 ))}
               </select>
             </label>
-            <label className="filter-field">
+            <label className="filter-field nanny-filter-extra">
               Ставка до, ₽
-              <input value={maxRate} onChange={(event) => setMaxRate(event.target.value)} placeholder="Например 500" />
+              <input
+                value={maxRate}
+                onChange={(event) => setMaxRate(event.target.value)}
+                placeholder="Например 500"
+                inputMode="numeric"
+              />
             </label>
+            </>
+            )}
           </div>
-          <div className="nanny-split">
+          )}
+          <div className={`nanny-split${compact && detailOpen ? ' is-detail' : ''}${compact && !detailOpen ? ' is-list' : ''}`}>
             <ul className="nanny-list">
               {filtered.map((nanny) => (
                 <li key={nanny.id}>
@@ -344,6 +372,7 @@ export function NanniesPanel() {
                     onClick={() => {
                       setSelectedId(nanny.id);
                       setRequestSaved('');
+                      if (compact) setDetailOpen(true);
                     }}
                   >
                     <strong>{nanny.name}</strong>
@@ -355,8 +384,13 @@ export function NanniesPanel() {
               ))}
               {filtered.length === 0 && <li className="nanny-empty">По этим условиям никого нет. Смягчите фильтр.</li>}
             </ul>
-            {selected && (
+            {selected && (!compact || detailOpen) && (
               <div className="panel nanny-card">
+                {compact && (
+                  <button type="button" className="xp-btn nanny-back" onClick={() => setDetailOpen(false)}>
+                    К списку
+                  </button>
+                )}
                 <h2>{selected.name}</h2>
                 <p className="panel-role">
                   {selected.district}, {selected.city}
@@ -378,11 +412,21 @@ export function NanniesPanel() {
                 />
                 <label className="field">
                   Ваше имя
-                  <input value={requestName} onChange={(event) => setRequestName(event.target.value)} maxLength={80} />
+                  <input
+                    value={requestName}
+                    onChange={(event) => setRequestName(event.target.value)}
+                    autoComplete="name"
+                    maxLength={80}
+                  />
                 </label>
                 <label className="field">
                   Телефон или Telegram
-                  <input value={requestContact} onChange={(event) => setRequestContact(event.target.value)} maxLength={80} />
+                  <input
+                    value={requestContact}
+                    onChange={(event) => setRequestContact(event.target.value)}
+                    autoComplete="tel"
+                    maxLength={80}
+                  />
                 </label>
                 <label className="field">
                   Город

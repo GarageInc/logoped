@@ -1,6 +1,7 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { COMPACT_QUERY } from './compact';
 import { FakePeer } from './test/fakePeer';
 
 vi.mock('peerjs', () => ({ default: FakePeer }));
@@ -24,8 +25,11 @@ vi.mock('./analytics', () => ({
 
 const { default: App } = await import('./App');
 
+const desktopMatchMedia = window.matchMedia;
+
 afterEach(() => {
   window.history.replaceState({}, '', '/');
+  window.matchMedia = desktopMatchMedia;
   vi.useRealTimers();
 });
 
@@ -65,5 +69,34 @@ describe('запуск кабинета', () => {
     expect(screen.getByText('Загрузка кабинета')).toBeInTheDocument();
     expect(await screen.findByRole('button', { name: 'Найти няню' }, { timeout: 2000 })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Открыть созвон' })).toBeInTheDocument();
+  });
+
+  it('на телефоне внизу главные программы, карточку няни открывают из списка', async () => {
+    window.matchMedia = ((query: string) =>
+      ({
+        matches: query === COMPACT_QUERY,
+        media: query,
+        onchange: null,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+      })) as typeof window.matchMedia;
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(screen.getByRole('button', { name: 'Запустить' }));
+    expect(await screen.findByRole('navigation', { name: 'Главные программы' }, { timeout: 2000 })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Пуск' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Няни' }));
+    expect(await screen.findByRole('button', { name: /Анна/ })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Анна' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Анна/ }));
+    expect(screen.getByRole('heading', { name: 'Анна' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Ещё' }));
+    expect(screen.getByRole('dialog', { name: 'Ещё программы' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Telegram/ })).toHaveAttribute('href', 'https://t.me/idea_elina');
+    await user.click(screen.getByRole('button', { name: 'Запись' }));
+    expect(screen.getByRole('heading', { name: 'Запись на занятие' })).toBeInTheDocument();
   });
 });

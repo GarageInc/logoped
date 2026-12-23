@@ -67,11 +67,11 @@ export function BookingPanel() {
       />
       <label className="field">
         Имя
-        <input value={name} onChange={(event) => setName(event.target.value)} maxLength={80} />
+        <input value={name} onChange={(event) => setName(event.target.value)} autoComplete="name" maxLength={80} />
       </label>
       <label className="field">
         Телефон или Telegram
-        <input value={contact} onChange={(event) => setContact(event.target.value)} maxLength={80} />
+        <input value={contact} onChange={(event) => setContact(event.target.value)} autoComplete="tel" maxLength={80} />
       </label>
       <label className="field">
         Город

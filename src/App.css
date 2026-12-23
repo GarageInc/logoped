@@ -25,6 +25,10 @@ body,
   font-size: 12px;
 }
 
+html {
+  -webkit-text-size-adjust: 100%;
+}
+
 button,
 textarea,
 input,
@@ -47,7 +51,7 @@ a:focus-visible {
   min-height: 100dvh;
   display: grid;
   place-items: center;
-  padding: 24px;
+  padding: max(24px, env(safe-area-inset-top)) 24px max(24px, env(safe-area-inset-bottom));
 }
 
 .launch-screen {
@@ -874,24 +878,9 @@ a:focus-visible {
   padding: 12px 12px 88px;
 }
 
-.mobile-nav {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-bottom: 10px;
-}
-
-.mobile-nav button {
-  min-height: 36px;
-  padding: 6px 10px;
-  border: 1px solid #0831d9;
-  background: #ece9d8;
-  cursor: pointer;
-}
-
-.mobile-nav button.is-active {
-  background: #316ac5;
-  color: #fff;
+.mobile-tabbar,
+.mobile-more-layer {
+  display: none;
 }
 
 .session-shell {
@@ -1412,8 +1401,278 @@ a:focus-visible {
 }
 
 @media (max-width: 980px) {
+  html,
+  body,
+  #root,
+  button,
+  textarea,
+  input,
+  select,
+  a {
+    font-size: 16px;
+  }
+
+  .desk {
+    padding-bottom: calc(72px + env(safe-area-inset-bottom));
+  }
+
+  .mobile-stack {
+    padding: max(8px, env(safe-area-inset-top)) 8px 12px;
+  }
+
+  .session-shell.is-compact {
+    padding: max(8px, env(safe-area-inset-top)) 8px 12px;
+  }
+
+  .launch-card {
+    padding: 22px 18px 18px;
+  }
+
+  .launch-card h1 {
+    font-size: 28px;
+  }
+
+  .launch-btn,
+  .xp-btn,
+  .dialog-actions .xp-btn,
+  .home-cards .xp-btn,
+  .nanny-card-actions .xp-btn,
+  .tab-row button,
+  .compact-session-head button,
+  .power-off button {
+    min-height: 44px;
+    padding: 10px 14px;
+  }
+
+  .launch-btn {
+    width: 100%;
+  }
+
+  .field input:not([type='checkbox']):not([type='radio']),
+  .field textarea,
+  .field select,
+  .filter-field input,
+  .filter-field select,
+  .nanny-filters input,
+  .nanny-filters select,
+  .notes-panel textarea,
+  .chat-compose input {
+    min-height: 44px;
+    padding: 10px;
+    font-size: 16px;
+  }
+
+  .choice-row label,
+  .field label,
+  fieldset.field label {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 44px;
+    font-weight: 400;
+  }
+
+  fieldset.field input[type='checkbox'],
+  .choice-row input[type='radio'] {
+    width: 22px;
+    height: 22px;
+    flex: 0 0 auto;
+  }
+
+  .dialog-actions {
+    flex-direction: column;
+    position: sticky;
+    bottom: calc(64px + env(safe-area-inset-bottom));
+    z-index: 3;
+    background: #fff;
+    padding: 8px 0;
+  }
+
+  .dialog-actions .xp-btn,
+  .home-cards .xp-btn,
+  .nanny-card-actions .xp-btn {
+    width: 100%;
+  }
+
+  .nanny-filter-toggle {
+    padding: 8px 12px 0;
+  }
+
+  .nanny-filters.is-collapsed .nanny-filter-extra {
+    display: none;
+  }
+
+  .nanny-split.is-list {
+    grid-template-columns: 1fr;
+  }
+
+  .nanny-split.is-detail .nanny-list {
+    display: none;
+  }
+
+  .nanny-list {
+    max-height: none;
+  }
+
+  .nanny-list button {
+    min-height: 56px;
+    padding: 10px 8px;
+  }
+
+  .nanny-back {
+    width: 100%;
+    margin-bottom: 8px;
+  }
+
+  .nanny-card-actions {
+    position: sticky;
+    bottom: calc(72px + env(safe-area-inset-bottom));
+    z-index: 4;
+    padding: 8px 0 max(8px, env(safe-area-inset-bottom));
+  }
+
+  .chat-panel {
+    min-height: calc(100dvh - 88px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  }
+
+  .chat-compose {
+    position: sticky;
+    bottom: calc(72px + env(safe-area-inset-bottom));
+    background: #fff;
+    padding-top: 4px;
+    z-index: 3;
+  }
+
+  .chat-emoji-btn {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .mobile-tabbar {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 32;
+    min-height: calc(56px + env(safe-area-inset-bottom));
+    padding: 4px 4px env(safe-area-inset-bottom);
+    background: linear-gradient(180deg, #3c81f3 0%, #245edb 9%, #1941a5 90%, #1941a5 100%);
+    border-top: 1px solid #0d3ea8;
+  }
+
+  .mobile-tabbar button {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    min-height: 52px;
+    border: 0;
+    background: transparent;
+    color: #fff;
+    padding: 4px 2px;
+    cursor: pointer;
+  }
+
+  .mobile-tabbar button.is-active {
+    background: rgba(255, 255, 255, 0.18);
+    border-radius: 8px;
+  }
+
+  .mobile-tabbar svg {
+    width: 22px;
+    height: 22px;
+  }
+
+  .mobile-tabbar span {
+    font-size: 11px;
+    line-height: 1.15;
+    text-align: center;
+  }
+
+  .mobile-tab-more {
+    font-size: 16px;
+    letter-spacing: 1px;
+    line-height: 22px;
+  }
+
+  .mobile-more-layer {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 34;
+  }
+
+  .mobile-more-backdrop {
+    position: absolute;
+    inset: 0;
+    border: 0;
+    background: rgba(0, 0, 0, 0.35);
+  }
+
+  .mobile-more {
+    position: absolute;
+    left: 8px;
+    right: 8px;
+    bottom: calc(64px + env(safe-area-inset-bottom));
+    display: grid;
+    gap: 6px;
+    padding: 12px;
+    background: #ece9d8;
+    border: 3px solid #0831d9;
+    border-radius: 12px 12px 0 0;
+  }
+
+  .mobile-more p {
+    margin: 0 0 4px;
+    font-weight: 700;
+  }
+
+  .mobile-more button,
+  .mobile-more a {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 48px;
+    padding: 8px 10px;
+    border: 1px solid #7f9db9;
+    background: #fff;
+    text-align: left;
+    color: #003399;
+    text-decoration: none;
+  }
+
+  .mobile-more svg {
+    width: 24px;
+    height: 24px;
+  }
+
+  .mobile-more-power {
+    color: #8a1c12;
+    font-weight: 700;
+  }
+
+  .support,
+  .support.is-desk {
+    right: 10px;
+    bottom: calc(68px + env(safe-area-inset-bottom));
+  }
+
+  .support-btn {
+    min-height: 44px;
+    height: 44px;
+  }
+
+  .support-card a {
+    min-height: 44px;
+    display: flex;
+    align-items: center;
+  }
+
   .call-panel.is-live {
-    height: calc(100dvh - 118px);
+    height: calc(100dvh - 72px - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 44px);
     min-height: 0;
   }
 
@@ -1423,7 +1682,15 @@ a:focus-visible {
   }
 
   .call-stage .video-grid {
-    min-height: 240px;
+    min-height: 220px;
+  }
+
+  .video-grid .is-local {
+    width: min(120px, 32%);
+  }
+
+  .video-grid .is-local video {
+    height: 96px;
   }
 
   .call-chat {
@@ -1436,5 +1703,28 @@ a:focus-visible {
     position: sticky;
     bottom: 0;
     z-index: 2;
+  }
+
+  .call-controls .xp-btn {
+    min-height: 44px;
+    flex: 1 1 140px;
+  }
+
+  .admin-page {
+    padding: max(16px, env(safe-area-inset-top)) 12px max(24px, env(safe-area-inset-bottom));
+  }
+
+  .admin-card,
+  .admin-shell {
+    padding: 16px;
+  }
+
+  .admin-tabs button,
+  .admin-rooms button,
+  .admin-stats button,
+  .admin-card input,
+  .admin-card button {
+    min-height: 44px;
+    font-size: 16px;
   }
 }

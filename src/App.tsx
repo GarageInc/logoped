@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
+import { COMPACT_QUERY } from './compact';
 import { clinic } from './config';
 import { DesktopIcon, type WindowId } from './icons';
 import { WindowTitle } from './WindowTitle';
@@ -41,6 +42,8 @@ const WINDOW_META: Record<WindowId, { title: string; label: string; w: number; h
 
 const DESKTOP_ORDER: WindowId[] = ['cabinet', 'nannies', 'call', 'chat', 'practice', 'booking', 'notes', 'help'];
 const SESSION_IDS: WindowId[] = ['call', 'chat'];
+const PHONE_TABS: WindowId[] = ['cabinet', 'nannies', 'call', 'chat'];
+const PHONE_MORE: WindowId[] = ['booking', 'practice', 'notes', 'help'];
 const ICON_W = 76;
 const ICON_H = 76;
 const ICON_ORIGIN = { x: 10, y: 12 };
@@ -170,7 +173,8 @@ export default function App() {
   const [iconPos, setIconPos] = useState<Record<WindowId, IconPoint>>(defaultIconPositions);
   const [poweredOff, setPoweredOff] = useState(false);
   const [callLive, setCallLive] = useState(false);
-  const [compact, setCompact] = useState(() => window.matchMedia('(max-width: 980px)').matches);
+  const [compact, setCompact] = useState(() => window.matchMedia(COMPACT_QUERY).matches);
+  const [moreOpen, setMoreOpen] = useState(false);
   const [compactActive, setCompactActive] = useState<WindowId>(
     invitedRoom ? 'call' : invitedChat ? 'chat' : 'cabinet',
   );
@@ -205,7 +209,7 @@ export default function App() {
   }, [phase]);
 
   useEffect(() => {
-    const media = window.matchMedia('(max-width: 980px)');
+    const media = window.matchMedia(COMPACT_QUERY);
     const onResize = () => {
       const nextCompact = media.matches;
       setCompact(nextCompact);
@@ -259,12 +263,13 @@ export default function App() {
     if (id === 'nannies') track('open_nannies');
     setWindows((list) =>
       raiseWindow(list, id).map((item) =>
-        item.id === 'nannies' && id === 'nannies' && !window.matchMedia('(max-width: 980px)').matches
+        item.id === 'nannies' && id === 'nannies' && !window.matchMedia(COMPACT_QUERY).matches
           ? { ...item, maximized: true }
           : item,
       ),
     );
     setStartOpen(false);
+    setMoreOpen(false);
     setSelectedIcon(id);
     setCompactActive(id);
   }, []);
@@ -474,19 +479,6 @@ export default function App() {
 
       {compact && (
         <div className="mobile-stack">
-          <nav className="mobile-nav" aria-label="Программы">
-            {DESKTOP_ORDER.map((id) => (
-              <button
-                key={id}
-                type="button"
-                className={compactActive === id ? 'is-active' : ''}
-                onClick={() => openWindow(id)}
-              >
-                {WINDOW_META[id].label}
-                {id === 'call' && callLive ? ' · идёт' : ''}
-              </button>
-            ))}
-          </nav>
           {DESKTOP_ORDER.filter((id) => !SESSION_IDS.includes(id)).map((id) => (
             <section key={id} id={`mobile-${id}`} hidden={compactActive !== id}>
               <h2>{WINDOW_META[id].title}</h2>
@@ -539,6 +531,59 @@ export default function App() {
       )}
       </div>
 
+      {compact && moreOpen && (
+        <div className="mobile-more-layer">
+          <button type="button" className="mobile-more-backdrop" aria-label="Закрыть меню" onClick={() => setMoreOpen(false)} />
+          <div className="mobile-more" role="dialog" aria-label="Ещё программы">
+            <p>Ещё</p>
+            {PHONE_MORE.map((id) => (
+              <button key={id} type="button" onClick={() => openWindow(id)}>
+                <DesktopIcon id={id} />
+                {WINDOW_META[id].label}
+              </button>
+            ))}
+            <a href={clinic.support.telegram} target="_blank" rel="noopener noreferrer">
+              Telegram {clinic.support.telegramLabel}
+            </a>
+            <a href={clinic.support.instagram} target="_blank" rel="noopener noreferrer">
+              Instagram {clinic.support.instagramLabel}
+            </a>
+            <button type="button" className="mobile-more-power" onClick={() => setPoweredOff(true)}>
+              Выключить кабинет
+            </button>
+          </div>
+        </div>
+      )}
+
+      {compact ? (
+        <nav className="mobile-tabbar" aria-label="Главные программы">
+          {PHONE_TABS.map((id) => (
+            <button
+              key={id}
+              type="button"
+              className={compactActive === id && !moreOpen ? 'is-active' : ''}
+              onClick={() => openWindow(id)}
+            >
+              <DesktopIcon id={id} />
+              <span>
+                {WINDOW_META[id].label}
+                {id === 'call' && callLive ? ' · идёт' : ''}
+              </span>
+            </button>
+          ))}
+          <button
+            type="button"
+            className={moreOpen || PHONE_MORE.includes(compactActive) ? 'is-active' : ''}
+            aria-expanded={moreOpen}
+            onClick={() => setMoreOpen((value) => !value)}
+          >
+            <span className="mobile-tab-more" aria-hidden="true">
+              •••
+            </span>
+            <span>Ещё</span>
+          </button>
+        </nav>
+      ) : (
       <footer className="taskbar">
         <button type="button" className="start-btn" aria-label="Пуск" onClick={() => setStartOpen((value) => !value)}>
           <span className="start-flag" aria-hidden="true" />
@@ -604,6 +649,7 @@ export default function App() {
         </div>
         <time className="task-clock">{timeLabel}</time>
       </footer>
+      )}
 
       {poweredOff && (
         <div className="power-off">
@@ -614,7 +660,7 @@ export default function App() {
         </div>
       )}
 
-      <SupportWidget desk />
+      {!compact && <SupportWidget desk />}
     </div>
   );
 }
