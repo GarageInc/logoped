@@ -4,6 +4,7 @@ import { backendConfigured, submitBooking } from './backend';
 import { copyText } from './clipboard';
 import { LocalOnlyNote } from './LocalOnlyNote';
 import { DEFAULT_CITY } from './nannies';
+import { rememberHistory } from './profileStore';
 import { readLocal, writeLocal } from './storage';
 
 const BOOKING_KEY = 'logoped-booking';
@@ -33,6 +34,7 @@ export function BookingPanel() {
       .filter(Boolean)
       .join('\n');
     const localOk = writeLocal(BOOKING_KEY, text);
+    rememberHistory({ kind: 'booking', title: 'Запись к логопеду', detail: text, ref: 'booking' });
     if (shared) {
       const sent = await submitBooking({
         name: name.trim(),

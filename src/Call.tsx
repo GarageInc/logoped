@@ -32,15 +32,20 @@ import {
   openCamera,
   peerErrorText,
   reconnectPeer,
+  replaceCameraTrack,
+  replacePeerVideo,
   sleep,
   stopStream,
   waitForPeer,
   watchIce,
+  type CameraFacing,
   type DataConnection,
   type MediaConnection,
   type Peer,
 } from './p2p';
+import { isCompactViewport } from './compact';
 import { isLessonRoom, isStoredChatRoom } from './rooms';
+import { rememberHistory } from './profileStore';
 import { readLocal, readSession, writeLocal, writeSession } from './storage';
 
 type HelloPacket = { kind: 'hello'; name: string };
@@ -52,16 +57,28 @@ function isHelloPacket(value: unknown): value is HelloPacket {
   return packet.kind === 'hello' && typeof packet.name === 'string' && packet.name.trim().length > 0 && packet.name.length <= 40;
 }
 
-export function CallPanel({ onCallState }: { onCallState?: (active: boolean) => void }) {
+export function CallPanel({
+  invite = false,
+  onCallState,
+  onLeave,
+}: {
+  invite?: boolean;
+  onCallState?: (active: boolean) => void;
+  onLeave?: () => void;
+}) {
   const invited = roomFromLocation();
   const storedRole = readSession('logoped-call-role');
   const storedRoom = readSession('logoped-call-room');
-  const [role, setRole] = useState<CallRole>(
-    invited && storedRoom === invited && (storedRole === 'therapist' || storedRole === 'patient') ? storedRole : 'patient',
-  );
+  const restoredRole =
+    invited && storedRoom === invited && (storedRole === 'therapist' || storedRole === 'patient') ? storedRole : null;
+  const [role, setRole] = useState<CallRole>(invite && restoredRole !== 'therapist' ? 'patient' : (restoredRole ?? 'patient'));
   const [name, setName] = useState(() => readLocal('logoped-name') ?? '');
   const [room, setRoom] = useState(invited);
-  const [status, setStatus] = useState(invited ? 'Комната из ссылки уже подставлена. Напишите имя и войдите.' : '');
+  const [status, setStatus] = useState(invite ? 'Напишите имя и проверьте камеру.' : '');
+  const [preview, setPreview] = useState(false);
+  const [facing, setFacing] = useState<CameraFacing>('user');
+  const [chatOpen, setChatOpen] = useState(() => !isCompactViewport());
+  const [practiceOpen, setPracticeOpen] = useState(false);
   const [inCall, setInCall] = useState(false);
   const [zoomLink, setZoomLink] = useState(clinic.zoomUrl);
   const [showFallback, setShowFallback] = useState(false);
@@ -117,7 +134,7 @@ export function CallPanel({ onCallState }: { onCallState?: (active: boolean) => 
 
   useEffect(() => {
     attachStream(localVideo.current, localStream);
-  }, [localStream, inCall]);
+  }, [localStream, inCall, preview]);
 
   useEffect(() => {
     attachStream(remoteVideo.current, remoteStream);
@@ -356,7 +373,7 @@ export function CallPanel({ onCallState }: { onCallState?: (active: boolean) => 
       connectData(roomName);
       return;
     }
-    if (!hadMediaRef.current) setStatus('Комната открыта. Ждём ученика по ссылке.');
+    if (!hadMediaRef.current) setStatus('Ждём ученика');
     else setStatus('Связь восстанавливается');
   };
 
@@ -417,7 +434,7 @@ export function CallPanel({ onCallState }: { onCallState?: (active: boolean) => 
       const text = peerErrorText(error, 'Связь восстанавливается');
       if (text === 'Собеседник ещё не в комнате.') {
         if (roleRef.current === 'patient' && !connectedRef.current) {
-          setStatus(hadMediaRef.current ? 'Связь восстанавливается' : 'Ждём логопеда в комнате...');
+          setStatus(hadMediaRef.current ? 'Связь восстанавливается' : 'Ждём логопеда');
         }
         return;
       }
@@ -468,7 +485,7 @@ export function CallPanel({ onCallState }: { onCallState?: (active: boolean) => 
         bindPeer(peer);
         registerLessonPeer({ room: roomName, peer, role: 'host' });
         if (!connectedRef.current) {
-          setStatus(hadMediaRef.current ? 'Связь восстанавливается' : 'Комната открыта. Ждём ученика по ссылке.');
+          setStatus(hadMediaRef.current ? 'Связь восстанавливается' : 'Ждём ученика');
         }
         window.clearTimeout(retryRef.current);
         retryRef.current = window.setTimeout(() => recoverMedia(), 800);
@@ -529,6 +546,9 @@ export function CallPanel({ onCallState }: { onCallState?: (active: boolean) => 
     remotePeerRef.current = '';
     if (updateUi) {
       setInCall(false);
+      setPreview(false);
+      setFacing('user');
+      setPracticeOpen(false);
       setMicOn(true);
       setCamOn(true);
       setRemoteName('Собеседник');
@@ -548,6 +568,67 @@ export function CallPanel({ onCallState }: { onCallState?: (active: boolean) => 
     // releaseCall uses refs and is safe on unmount
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  const leaveLesson = () => {
+    releaseCall('Созвон завершён.');
+    onLeave?.();
+  };
+
+  const preparePreview = async () => {
+    const displayName = name.trim();
+    const roomName = room.trim();
+    if (!displayName) {
+      setStatus('Напишите, как вас показать на занятии.');
+      return;
+    }
+    if (!roomName) {
+      setStatus('Вставьте код комнаты или создайте новую.');
+      return;
+    }
+    if (!isLessonRoom(roomName)) {
+      setStatus('Нужен код комнаты вида MamaKabinet-...');
+      return;
+    }
+    setShowFallback(false);
+    setStatus('Подключаем камеру и микрофон...');
+    try {
+      const stream = localRef.current ?? (await openCamera(facing));
+      if (!aliveRef.current) {
+        stopStream(stream);
+        return;
+      }
+      localRef.current = stream;
+      setLocalStream(stream);
+      setPreview(true);
+      setMicOn(true);
+      setCamOn(true);
+      setStatus('Камера готова. Можно войти.');
+    } catch (error) {
+      if (isCameraError(error)) {
+        track('camera_fail');
+        setShowFallback(true);
+        setStatus(`${peerErrorText(error, 'Не получилось включить камеру и микрофон.')} Можно открыть Zoom или написать в поддержку.`);
+        return;
+      }
+      setStatus(peerErrorText(error, 'Не получилось включить камеру и микрофон.'));
+    }
+  };
+
+  const flipCamera = async () => {
+    const stream = localRef.current;
+    if (!stream) return;
+    const nextFacing: CameraFacing = facing === 'user' ? 'environment' : 'user';
+    try {
+      const track = await replaceCameraTrack(stream, nextFacing);
+      if (inCallRef.current) await replacePeerVideo(callRef.current, track);
+      setFacing(nextFacing);
+      setLocalStream(stream);
+      attachStream(localVideo.current, stream);
+      setStatus(nextFacing === 'environment' ? 'Включена задняя камера.' : 'Включена фронтальная камера.');
+    } catch (error) {
+      setStatus(peerErrorText(error, 'Не получилось сменить камеру.'));
+    }
+  };
 
   const startCall = async () => {
     const displayName = name.trim();
@@ -575,21 +656,25 @@ export function CallPanel({ onCallState }: { onCallState?: (active: boolean) => 
     dialingRef.current = false;
     dataDialingRef.current = false;
     setShowFallback(false);
-    setStatus('Подключаем камеру и микрофон...');
+    setStatus('Входим на занятие...');
     try {
-      const stream = await openCamera();
+      const stream = localRef.current ?? (await openCamera(facing));
       if (!aliveRef.current || !startingRef.current) {
         stopStream(stream);
         return;
       }
       localRef.current = stream;
       setLocalStream(stream);
-      setMicOn(true);
-      setCamOn(true);
       persistChat(loadMessages(roomName));
       setInCall(true);
       inCallRef.current = true;
       track('call_join');
+      rememberHistory({
+        kind: 'lesson',
+        title: `Занятие ${roomName}`,
+        detail: role === 'therapist' ? 'Логопед' : 'Ученик или родитель',
+        ref: roomName,
+      });
       const url = new URL(window.location.href);
       url.searchParams.set('room', roomName);
       window.history.replaceState(null, '', url);
@@ -603,6 +688,7 @@ export function CallPanel({ onCallState }: { onCallState?: (active: boolean) => 
       window.clearTimeout(watchTimerRef.current);
       watchTimerRef.current = window.setTimeout(() => {
         if (!connectedRef.current && inCallRef.current) {
+          track('call_fail');
           setShowFallback(true);
           setStatus('Прямой созвон пока не соединился. Можно открыть Zoom или написать в поддержку.');
         }
@@ -618,7 +704,7 @@ export function CallPanel({ onCallState }: { onCallState?: (active: boolean) => 
         peerRef.current = peer;
         bindPeer(peer);
         registerLessonPeer({ room: roomName, peer, role: 'host' });
-        if (!connectedRef.current) setStatus('Комната открыта. Ждём ученика по ссылке.');
+        if (!connectedRef.current) setStatus('Ждём ученика');
         startingRef.current = false;
         return;
       }
@@ -634,7 +720,7 @@ export function CallPanel({ onCallState }: { onCallState?: (active: boolean) => 
       }
       registerLessonPeer({ room: roomName, peer, role: 'guest' });
       startingRef.current = false;
-      setStatus('Ждём логопеда в комнате...');
+      setStatus('Ждём логопеда');
       connectData(roomName);
       dialPatient(roomName);
     } catch (error) {
@@ -659,11 +745,13 @@ export function CallPanel({ onCallState }: { onCallState?: (active: boolean) => 
       setRemoteStream(null);
       setInCall(false);
       if (isCameraError(error)) {
+        track('camera_fail');
         setShowFallback(true);
         setStatus(`${peerErrorText(error, 'Не получилось включить камеру и микрофон.')} Можно открыть Zoom или написать в поддержку.`);
         return;
       }
       if (isUnavailableId(error)) {
+        track('call_fail');
         setShowFallback(true);
         setStatus('Не получилось занять комнату за 20 секунд. Закройте старую вкладку с этой комнатой и войдите снова. Если не выйдет, откройте Zoom или напишите в поддержку.');
         return;
@@ -676,6 +764,11 @@ export function CallPanel({ onCallState }: { onCallState?: (active: boolean) => 
     const next = makeRoomCode();
     setRoom(next);
     setRole('therapist');
+    writeSession('logoped-call-role', 'therapist');
+    writeSession('logoped-call-room', next);
+    const url = new URL(window.location.href);
+    url.searchParams.set('room', next);
+    window.history.replaceState(null, '', url);
     setStatus('Комната создана. Скопируйте ссылку и отправьте ученику.');
   };
 
@@ -748,21 +841,43 @@ export function CallPanel({ onCallState }: { onCallState?: (active: boolean) => 
     <ZoomFallback role={role} zoomLink={zoomLink} onZoomLink={setZoomLink} onOpenZoom={openZoom} />
   ) : null;
 
+  const toggleMic = () => {
+    const next = !micOn;
+    toggleTrack('audio', next);
+    setMicOn(next);
+  };
+
+  const toggleCam = () => {
+    const next = !camOn;
+    toggleTrack('video', next);
+    setCamOn(next);
+  };
+
   return (
     <div className={`call-panel${inCall ? ' is-live' : ''}`}>
       {!inCall && (
         <CallLobby
+          invite={invite}
+          preview={preview}
           role={role}
           name={name}
           room={room}
           status={status}
+          micOn={micOn}
+          camOn={camOn}
+          localVideo={localVideo}
           fallback={fallbackBox}
           onRole={setRole}
           onName={setName}
           onRoom={setRoom}
           onCreateRoom={createRoom}
           onCopyInvite={() => void copyInvite()}
+          onPreview={() => void preparePreview()}
+          onToggleMic={toggleMic}
+          onToggleCam={toggleCam}
+          onFlipCamera={() => void flipCamera()}
           onStart={() => void startCall()}
+          onLeave={leaveLesson}
         />
       )}
       {inCall && (
@@ -777,6 +892,8 @@ export function CallPanel({ onCallState }: { onCallState?: (active: boolean) => 
             floatReact={floatReact}
             micOn={micOn}
             camOn={camOn}
+            chatOpen={chatOpen}
+            practiceOpen={practiceOpen}
             remoteVideo={remoteVideo}
             localVideo={localVideo}
             logRef={logRef}
@@ -784,18 +901,13 @@ export function CallPanel({ onCallState }: { onCallState?: (active: boolean) => 
             onInsertEmoji={(emoji) => setDraft((current) => appendDraftEmoji(current, emoji))}
             onSend={sendMessage}
             onReact={sendReaction}
-            onToggleMic={() => {
-              const next = !micOn;
-              toggleTrack('audio', next);
-              setMicOn(next);
-            }}
-            onToggleCam={() => {
-              const next = !camOn;
-              toggleTrack('video', next);
-              setCamOn(next);
-            }}
+            onToggleMic={toggleMic}
+            onToggleCam={toggleCam}
+            onFlipCamera={() => void flipCamera()}
+            onToggleChat={() => setChatOpen((value) => !value)}
+            onTogglePractice={() => setPracticeOpen((value) => !value)}
             onCopyInvite={() => void copyInvite()}
-            onHangUp={() => releaseCall('Созвон завершён.')}
+            onHangUp={leaveLesson}
           />
           {fallbackBox}
         </>

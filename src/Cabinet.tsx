@@ -1,5 +1,6 @@
 import { clinic } from './config';
 import { useCompact } from './compact';
+import { StaffList } from './StaffList';
 
 export function CabinetPanel({
   onOpenCall,
@@ -51,6 +52,8 @@ export function CabinetPanel({
         который укажете в форме.
       </p>
       {!compact && doors}
+      <h3>Проверенный персонал</h3>
+      <StaffList />
     </div>
   );
 }

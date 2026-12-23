@@ -13,6 +13,9 @@ const adminListChatRooms = vi.fn();
 const adminListChatMessages = vi.fn();
 const adminListVisitors = vi.fn();
 const adminSetNannyChecked = vi.fn();
+const adminListStaff = vi.fn();
+const adminSaveStaff = vi.fn();
+const adminSetStaffVerified = vi.fn();
 const adminOverview = vi.fn();
 const adminListEvents = vi.fn();
 
@@ -28,8 +31,15 @@ vi.mock('./adminApi', () => ({
   adminListChatMessages: (...args: unknown[]) => adminListChatMessages(...args),
   adminListVisitors: () => adminListVisitors(),
   adminSetNannyChecked: (...args: unknown[]) => adminSetNannyChecked(...args),
+  adminListStaff: () => adminListStaff(),
+  adminSaveStaff: (...args: unknown[]) => adminSaveStaff(...args),
+  adminSetStaffVerified: (...args: unknown[]) => adminSetStaffVerified(...args),
   adminOverview: () => adminOverview(),
   adminListEvents: () => adminListEvents(),
+}));
+
+vi.mock('./backend', () => ({
+  makeStaffId: () => 'staff-abcdef12',
 }));
 
 const { default: AdminApp } = await import('./Admin');
@@ -46,6 +56,20 @@ beforeEach(() => {
   adminListChatMessages.mockResolvedValue([]);
   adminListVisitors.mockResolvedValue([]);
   adminSetNannyChecked.mockResolvedValue(true);
+  adminListStaff.mockResolvedValue([
+    {
+      id: 'staff-1',
+      name: 'Ирина',
+      role: 'therapist',
+      city: 'Казань',
+      about: 'ведёт занятия',
+      contact: 'tg:@irina',
+      verified: false,
+      createdAt: '2026-12-23T10:00:00.000Z',
+    },
+  ]);
+  adminSaveStaff.mockResolvedValue(true);
+  adminSetStaffVerified.mockResolvedValue(true);
   adminOverview.mockResolvedValue({
     nannyRequests: 0,
     bookings: 0,
@@ -66,6 +90,8 @@ describe('админка', () => {
     render(<AdminApp />);
     expect(await screen.findByRole('heading', { name: 'Вход для команды' })).toBeInTheDocument();
     expect(screen.queryByText('Сводка')).not.toBeInTheDocument();
+    expect(document.title).toBe('Админка: Мамин кабинет');
+    expect(document.querySelector('meta[name="robots"]')).toHaveAttribute('content', 'noindex, nofollow');
   });
 
   it('пустые поля не отправляет', async () => {
@@ -156,8 +182,12 @@ describe('админка', () => {
     await user.click(screen.getByRole('button', { name: 'Анкеты нянь' }));
     expect(await screen.findByText('Светлана')).toBeInTheDocument();
     expect(screen.getByText(/1-3 года/)).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Проверить и показать в поиске' }));
+    await user.click(screen.getByRole('button', { name: 'Поставить бейдж и показать в поиске' }));
     expect(adminSetNannyChecked).toHaveBeenCalledWith('nanny-1', true);
+    await user.click(screen.getByRole('button', { name: 'Персонал' }));
+    expect(await screen.findByText('Ирина')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Поставить бейдж проверки' }));
+    expect(adminSetStaffVerified).toHaveBeenCalledWith('staff-1', true);
     await user.click(screen.getByRole('button', { name: 'Переписка' }));
     expect(await screen.findByText('Чат кабинета')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Посетители' }));

@@ -1,0 +1,14 @@
+---
+description: Public host of the moms cabinet
+alwaysApply: true
+---
+
+# Хостинг кабинета
+
+Публичный адрес кабинета: https://mamin-kabinet.pages.dev/. Админка: https://mamin-kabinet.pages.dev/admin.
+
+Сборку для Cloudflare Pages делай с базой `/`. В `dist` для Pages не клади верхний `404.html`: иначе `/admin` не откроет кабинет.
+
+GitHub Pages оставляй на базе `/logoped/` и не меняй CV на `garageinc.github.io`.
+
+Пример: мама открывает `https://mamin-kabinet.pages.dev/`, команда открывает `https://mamin-kabinet.pages.dev/admin`.

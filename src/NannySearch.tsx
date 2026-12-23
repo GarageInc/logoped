@@ -19,6 +19,8 @@ import {
   type Schedule,
 } from './nannies';
 import { SavedNote } from './SavedNote';
+import { VerifiedBadge } from './VerifiedBadge';
+import { rememberHistory } from './profileStore';
 import { writeLocal } from './storage';
 
 function toggleItem<T>(list: T[], item: T) {
@@ -97,6 +99,12 @@ export function NanniesPanel() {
       .filter(Boolean)
       .join('\n');
     const localOk = writeLocal(`mama-nanny-request-${selected.id}`, text);
+    rememberHistory({
+      kind: 'nanny_request',
+      title: `Заявка няне ${selected.name}`,
+      detail: text,
+      ref: selected.id,
+    });
     if (shared) {
       const sent = await submitNannyRequest({
         nannyId: selected.id,
@@ -163,6 +171,12 @@ export function NanniesPanel() {
       contact: postContact.trim(),
     };
     const localOk = savePostedNanny(nanny);
+    rememberHistory({
+      kind: 'nanny_profile',
+      title: `Анкета няни: ${nanny.name}`,
+      detail: `${nanny.city}, ${nanny.district}`,
+      ref: nanny.id,
+    });
     const remoteOk = shared ? await submitNanny(nanny) : false;
     if (!localOk && !remoteOk) {
       setPostSaved('Не получилось сохранить анкету. Напишите в поддержку.');
@@ -376,6 +390,7 @@ export function NanniesPanel() {
                     }}
                   >
                     <strong>{nanny.name}</strong>
+                    <VerifiedBadge checked={nanny.checked} demo={nanny.demo} />
                     <span>
                       {nanny.city}, {nanny.district} · {nanny.rate} ₽/час
                     </span>
@@ -394,8 +409,8 @@ export function NanniesPanel() {
                 <h2>{selected.name}</h2>
                 <p className="panel-role">
                   {selected.district}, {selected.city}
-                  {selected.demo ? ' · пример анкеты' : selected.checked ? ' · проверена' : ''}
                 </p>
+                <VerifiedBadge checked={selected.checked} demo={selected.demo} />
                 <p>{selected.about}</p>
                 <p>
                   Опыт {selected.experienceYears} {yearsLabel(selected.experienceYears)} · {selected.rate} ₽/час

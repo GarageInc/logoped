@@ -7,9 +7,12 @@ import {
   adminListEvents,
   adminListNannies,
   adminListRequests,
+  adminListStaff,
   adminListVisitors,
   adminOverview,
+  adminSaveStaff,
   adminSetNannyChecked,
+  adminSetStaffVerified,
   adminSignIn,
   adminSignOut,
   adminWhoami,
@@ -20,8 +23,10 @@ import {
   type AdminNanny,
   type AdminOverview as AdminOverviewData,
   type AdminRequest,
+  type AdminStaff,
   type AdminVisitor,
 } from './adminApi';
+import { makeStaffId } from './backend';
 import {
   AdminActivity,
   AdminBookings,
@@ -31,6 +36,7 @@ import {
   AdminOverview,
   AdminRequests,
   AdminShell,
+  AdminStaffPanel,
   AdminVisitors,
   type AdminTab,
 } from './AdminViews';
@@ -59,6 +65,7 @@ export default function AdminApp() {
   const [requests, setRequests] = useState<AdminRequest[]>([]);
   const [bookings, setBookings] = useState<AdminBooking[]>([]);
   const [nannies, setNannies] = useState<AdminNanny[]>([]);
+  const [staff, setStaff] = useState<AdminStaff[]>([]);
   const [rooms, setRooms] = useState<AdminChatRoom[]>([]);
   const [room, setRoom] = useState('');
   const [messages, setMessages] = useState<AdminChatMessage[]>([]);
@@ -68,11 +75,12 @@ export default function AdminApp() {
 
   const loadAll = async () => {
     setLoading(true);
-    const [nextOverview, nextRequests, nextBookings, nextNannies, nextRooms, nextVisitors, nextEvents] = await Promise.all([
+    const [nextOverview, nextRequests, nextBookings, nextNannies, nextStaff, nextRooms, nextVisitors, nextEvents] = await Promise.all([
       adminOverview(),
       adminListRequests(),
       adminListBookings(),
       adminListNannies(),
+      adminListStaff(),
       adminListChatRooms(),
       adminListVisitors(),
       adminListEvents(),
@@ -81,11 +89,23 @@ export default function AdminApp() {
     setRequests(nextRequests ?? []);
     setBookings(nextBookings ?? []);
     setNannies(nextNannies ?? []);
+    setStaff(nextStaff ?? []);
     setRooms(nextRooms ?? []);
     setVisitors(nextVisitors ?? []);
     setEvents(nextEvents ?? []);
     setLoading(false);
   };
+
+  useEffect(() => {
+    document.title = 'Админка: Мамин кабинет';
+    let robots = document.querySelector('meta[name="robots"]');
+    if (!robots) {
+      robots = document.createElement('meta');
+      robots.setAttribute('name', 'robots');
+      document.head.appendChild(robots);
+    }
+    robots.setAttribute('content', 'noindex, nofollow');
+  }, []);
 
   useEffect(() => {
     let alive = true;
@@ -132,6 +152,7 @@ export default function AdminApp() {
     setRequests([]);
     setBookings([]);
     setNannies([]);
+    setStaff([]);
     setRooms([]);
     setMessages([]);
     setVisitors([]);
@@ -148,6 +169,31 @@ export default function AdminApp() {
     const ok = await adminSetNannyChecked(id, checked);
     if (!ok) {
       setStatus('Не получилось обновить анкету.');
+      return;
+    }
+    await loadAll();
+  };
+
+  const saveStaff = async (input: {
+    name: string;
+    role: 'therapist' | 'staff';
+    city: string;
+    about: string;
+    contact: string;
+  }) => {
+    const ok = await adminSaveStaff({ id: makeStaffId(), ...input });
+    if (!ok) {
+      setStatus('Не получилось сохранить карточку персонала.');
+      return;
+    }
+    setStatus('Карточка персонала сохранена. Бейдж можно поставить отдельно.');
+    await loadAll();
+  };
+
+  const toggleStaff = async (id: string, verified: boolean) => {
+    const ok = await adminSetStaffVerified(id, verified);
+    if (!ok) {
+      setStatus('Не получилось обновить бейдж.');
       return;
     }
     await loadAll();
@@ -178,6 +224,9 @@ export default function AdminApp() {
         {!loading && tab === 'requests' && <AdminRequests rows={requests} />}
         {!loading && tab === 'bookings' && <AdminBookings rows={bookings} />}
         {!loading && tab === 'nannies' && <AdminNannies rows={nannies} onToggle={(id, checked) => void toggleNanny(id, checked)} />}
+        {!loading && tab === 'staff' && (
+          <AdminStaffPanel rows={staff} onSave={(input) => void saveStaff(input)} onToggle={(id, verified) => void toggleStaff(id, verified)} />
+        )}
         {!loading && tab === 'chats' && <AdminChats rooms={rooms} room={room} messages={messages} onOpen={(next) => void openRoom(next)} />}
         {!loading && tab === 'visitors' && <AdminVisitors rows={visitors} />}
         {!loading && tab === 'activity' && <AdminActivity rows={events} />}

@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest';
-import { isCameraError, isUnavailableId, peerErrorText } from './p2p';
+import { describe, expect, it, vi } from 'vitest';
+import { isCameraError, isUnavailableId, openCamera, peerErrorText } from './p2p';
+import { mockCamera } from './test/media';
 
 describe('ошибки созвона', () => {
   it('узнаёт занятый id комнаты', () => {
@@ -18,5 +19,16 @@ describe('ошибки созвона', () => {
     expect(peerErrorText(new Error('network failed'), 'ошибка')).toContain('Нет связи');
     expect(peerErrorText(new Error('NotAllowedError permission'), 'ошибка')).toContain('Разрешите камеру');
     expect(peerErrorText(new Error('unknown'), 'запасной текст')).toBe('запасной текст');
+  });
+
+  it('просит заднюю камеру, когда её выбрали', async () => {
+    const { getUserMedia } = mockCamera();
+    await openCamera('environment');
+    expect(getUserMedia).toHaveBeenCalledWith(
+      expect.objectContaining({
+        video: expect.objectContaining({ facingMode: 'environment' }),
+      }),
+    );
+    vi.restoreAllMocks();
   });
 });

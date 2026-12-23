@@ -53,7 +53,7 @@ describe('панель нянь', () => {
   it('показывает примеры и не отдаёт контакт', async () => {
     render(<NanniesPanel />);
     expect(await screen.findByRole('heading', { name: 'Анна' })).toBeInTheDocument();
-    expect(screen.getByText(/пример анкеты/)).toBeInTheDocument();
+    expect(screen.getAllByText('пример анкеты').length).toBeGreaterThan(0);
     expect(screen.queryByText(/@/)).not.toBeInTheDocument();
   });
 
@@ -142,7 +142,8 @@ describe('панель нянь', () => {
     ]);
     render(<NanniesPanel />);
     expect(await screen.findByRole('heading', { name: 'Живая' })).toBeInTheDocument();
-    expect(screen.getAllByText(/проверена/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Проверена').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('пример анкеты').length).toBeGreaterThan(0);
   });
 
   it('на телефоне сначала список, карточку открывают нажатием', async () => {

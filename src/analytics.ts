@@ -9,12 +9,17 @@ export type AnalyticsEvent =
   | 'visit_new'
   | 'visit_return'
   | 'open_nannies'
+  | 'open_call'
+  | 'open_chat'
   | 'submit_booking'
   | 'submit_nanny_request'
   | 'submit_nanny'
+  | 'save_profile'
   | 'call_join'
   | 'call_drop'
   | 'call_reconnect'
+  | 'call_fail'
+  | 'camera_fail'
   | 'chat_send';
 
 export function visitorKey() {

@@ -81,6 +81,17 @@ export type AdminEvent = {
   createdAt: string;
 };
 
+export type AdminStaff = {
+  id: string;
+  name: string;
+  role: 'therapist' | 'staff';
+  city: string;
+  about: string;
+  contact: string;
+  verified: boolean;
+  createdAt: string;
+};
+
 export function adminConfigured() {
   return Boolean(url && key);
 }
@@ -190,6 +201,51 @@ export async function adminSetNannyChecked(id: string, checked: boolean) {
   const db = getAdminClient();
   if (!db) return false;
   const { data, error } = await db.rpc('admin_set_nanny_checked', { p_id: id, p_checked: checked });
+  return !error && data === true;
+}
+
+export async function adminListStaff() {
+  const db = getAdminClient();
+  if (!db) return null;
+  const { data, error } = await db.rpc('admin_list_staff');
+  if (error) return null;
+  return asRows<Record<string, unknown>>(data).map((row): AdminStaff => ({
+    id: String(row.id ?? ''),
+    name: String(row.name ?? ''),
+    role: row.role === 'staff' ? 'staff' : 'therapist',
+    city: String(row.city ?? ''),
+    about: String(row.about ?? ''),
+    contact: String(row.contact ?? ''),
+    verified: Boolean(row.verified),
+    createdAt: String(row.created_at ?? ''),
+  }));
+}
+
+export async function adminSaveStaff(input: {
+  id: string;
+  name: string;
+  role: 'therapist' | 'staff';
+  city: string;
+  about: string;
+  contact: string;
+}) {
+  const db = getAdminClient();
+  if (!db) return false;
+  const { data, error } = await db.rpc('admin_save_staff', {
+    p_id: input.id,
+    p_name: input.name,
+    p_role: input.role,
+    p_city: input.city,
+    p_about: input.about,
+    p_contact: input.contact,
+  });
+  return !error && data === true;
+}
+
+export async function adminSetStaffVerified(id: string, verified: boolean) {
+  const db = getAdminClient();
+  if (!db) return false;
+  const { data, error } = await db.rpc('admin_set_staff_verified', { p_id: id, p_verified: verified });
   return !error && data === true;
 }
 

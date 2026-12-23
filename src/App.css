@@ -692,6 +692,42 @@ a:focus-visible {
   padding: 8px;
 }
 
+.verify-badge {
+  display: inline-block;
+  margin: 0 0 6px;
+  padding: 2px 8px;
+  border: 1px solid #2f7d32;
+  border-radius: 999px;
+  background: #e7f6e7;
+  color: #1d5c22;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.verify-badge.is-demo {
+  border-color: #8a8a8a;
+  background: #f3f3f3;
+  color: #444;
+}
+
+.staff-list {
+  margin: 0 0 12px;
+  padding: 0;
+  list-style: none;
+}
+
+.staff-list li {
+  margin: 0 0 10px;
+  padding: 8px;
+  border: 1px solid #c5d4f0;
+  background: #fff;
+}
+
+.staff-list span {
+  display: block;
+  color: #333;
+}
+
 .nanny-card {
   overflow: auto;
 }
@@ -964,6 +1000,7 @@ a:focus-visible {
 
 .support-btn {
   min-width: 108px;
+  max-width: calc(100vw - 28px);
   height: 34px;
   padding: 0 14px;
   border: 2px solid #0831d9;
@@ -971,6 +1008,7 @@ a:focus-visible {
   background: linear-gradient(180deg, #fff 0%, #ece9d8 100%);
   color: #003399;
   font-weight: 700;
+  white-space: nowrap;
   cursor: pointer;
   box-shadow: 2px 2px 8px rgba(0, 0, 0, 0.28);
 }
@@ -982,7 +1020,7 @@ a:focus-visible {
 }
 
 .support-card {
-  width: 230px;
+  width: min(260px, calc(100vw - 28px));
   padding: 12px;
   background: #ece9d8;
   border: 3px solid #0831d9;
@@ -1727,4 +1765,195 @@ a:focus-visible {
     min-height: 44px;
     font-size: 16px;
   }
+}
+
+.lesson-shell {
+  min-height: 100dvh;
+  background: #0f3f86;
+  color: var(--text);
+}
+
+.lesson-shell .support {
+  top: max(12px, env(safe-area-inset-top));
+  right: 12px;
+  bottom: auto;
+}
+
+.lesson-join {
+  min-height: 100dvh;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: max(64px, env(safe-area-inset-top)) 12px max(24px, env(safe-area-inset-bottom));
+}
+
+.lesson-join-card {
+  width: min(520px, 100%);
+  padding: 16px;
+  background: var(--face);
+  border: 3px solid #0831d9;
+  box-shadow: 3px 3px 12px rgba(0, 0, 0, 0.28);
+}
+
+.lesson-preview {
+  margin: 12px 0;
+  background: #111;
+}
+
+.lesson-preview video {
+  display: block;
+  width: 100%;
+  max-height: 280px;
+  object-fit: cover;
+  background: #111;
+}
+
+.lesson-preview p {
+  margin: 0;
+  padding: 8px;
+  background: var(--face);
+}
+
+.lesson-join-actions {
+  flex-wrap: wrap;
+}
+
+.lesson-live {
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  background: #111;
+}
+
+.lesson-main {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.lesson-live.has-chat .lesson-main,
+.lesson-live.has-practice .lesson-main {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.lesson-live .video-grid {
+  min-height: 280px;
+  height: 100%;
+}
+
+.lesson-status {
+  position: absolute;
+  left: 10px;
+  top: 10px;
+  margin: 0;
+  padding: 4px 8px;
+  background: rgba(0, 0, 0, 0.55);
+  color: #fff;
+}
+
+.lesson-panel {
+  min-height: 0;
+  background: var(--face);
+  padding: 8px;
+  overflow: auto;
+}
+
+.lesson-practice-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.lesson-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px;
+  padding-bottom: max(8px, env(safe-area-inset-bottom));
+  background: var(--face);
+  border-top: 1px solid #c8c4b4;
+}
+
+.lesson-bar .xp-btn,
+.lesson-join-actions .xp-btn {
+  min-height: 44px;
+}
+
+.lesson-hangup {
+  background: #c75050;
+  color: #fff;
+  font-weight: 700;
+}
+
+@media (min-width: 981px) {
+  .lesson-live.has-chat .lesson-main {
+    grid-template-columns: minmax(0, 1.6fr) minmax(260px, 0.8fr);
+  }
+
+  .lesson-live.has-practice .lesson-main {
+    grid-template-columns: minmax(0, 1.4fr) minmax(240px, 0.7fr);
+  }
+
+  .lesson-live.has-chat.has-practice .lesson-main {
+    grid-template-columns: minmax(0, 1.3fr) minmax(220px, 0.6fr) minmax(240px, 0.7fr);
+  }
+}
+
+@media (max-width: 980px) {
+  .lesson-join .field input {
+    font-size: 16px;
+  }
+
+  .lesson-live .video-grid {
+    min-height: 46dvh;
+  }
+
+  .lesson-panel.is-sheet {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 64px;
+    max-height: 52dvh;
+    border-top: 2px solid #0831d9;
+    z-index: 3;
+  }
+
+  .lesson-live {
+    position: relative;
+  }
+
+  .lesson-bar .xp-btn {
+    flex: 1 1 30%;
+  }
+}
+
+.profile-panel h3 {
+  margin: 16px 0 8px;
+}
+
+.profile-history {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.profile-history li {
+  padding: 8px;
+  background: #fff;
+  border: 1px solid #c8c4b4;
+}
+
+.profile-history time {
+  display: block;
+  color: #4b5563;
+  font-size: 12px;
+}
+
+.profile-history p {
+  margin: 6px 0 0;
+  white-space: pre-wrap;
 }

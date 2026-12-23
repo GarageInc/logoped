@@ -1,0 +1,12 @@
+---
+description: Превью и SEO кабинета
+alwaysApply: true
+---
+
+# Превью и поиск
+
+Ссылку кабинета шарят в Telegram и Instagram. Превью держи в `index.html`: Open Graph, Twitter card, картинка `public/og.jpg` 1200 на 630.
+
+Канонический адрес: `https://mamin-kabinet.pages.dev/`. Роботам отдавай `robots.txt` и `sitemap.xml`. Админку `/admin` закрывай от индекса.
+
+Пример: в Telegram ссылка открывает карточку «Няня и занятие с логопедом», а не пустой заголовок без картинки.

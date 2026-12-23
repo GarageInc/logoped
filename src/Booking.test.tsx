@@ -39,6 +39,7 @@ describe('запись к логопеду', () => {
     await user.type(screen.getByLabelText('Телефон или Telegram'), 'tg:@mama');
     await user.click(screen.getByRole('button', { name: 'Сохранить заявку' }));
     expect(localStorage.getItem('logoped-booking')).toContain('Мама');
+    expect(localStorage.getItem('mama-profile')).toContain('Запись к логопеду');
     expect(screen.getByText(/Город: Казань/)).toBeInTheDocument();
   });
 

@@ -5,12 +5,17 @@ const EVENT_LABEL: Record<string, string> = {
   visit_new: 'Первый заход на сайт',
   visit_return: 'Повторный заход на сайт',
   open_nannies: 'Открыли поиск няни',
+  open_call: 'Открыли созвон',
+  open_chat: 'Открыли чат',
   submit_booking: 'Оставили запись к логопеду',
   submit_nanny_request: 'Оставили заявку няне',
   submit_nanny: 'Прислали анкету няни',
+  save_profile: 'Сохранили карточку в личном кабинете',
   call_join: 'Вошли на занятие',
   call_drop: 'Связь на занятии оборвалась',
   call_reconnect: 'Связь на занятии восстановилась',
+  call_fail: 'Созвон не соединился',
+  camera_fail: 'Камера или микрофон не включились',
   chat_send: 'Написали в чат',
 };
 

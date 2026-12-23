@@ -9,6 +9,7 @@ vi.mock('peerjs', () => ({ default: FakePeer }));
 vi.mock('./backend', () => ({
   backendConfigured: () => false,
   fetchCheckedNannies: vi.fn().mockResolvedValue(null),
+  fetchVerifiedStaff: vi.fn().mockResolvedValue([]),
   fetchChatMessages: vi.fn(),
   sendChatMessage: vi.fn(),
   submitBooking: vi.fn(),
@@ -40,7 +41,7 @@ describe('запуск кабинета', () => {
     expect(screen.getByText('Помощь мамам')).toBeInTheDocument();
     expect(screen.getByText(/Мы сами логопеды/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Запустить' })).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Поддержка' }));
+    await user.click(screen.getByRole('button', { name: 'Поддержка и предложения' }));
     expect(screen.getByRole('link', { name: /Telegram/ })).toHaveAttribute('href', 'https://t.me/idea_elina');
     expect(screen.getByRole('link', { name: /Instagram/ })).toHaveAttribute(
       'href',
@@ -48,11 +49,26 @@ describe('запуск кабинета', () => {
     );
   });
 
-  it('ссылка занятия просит войти в комнату', () => {
+  it('ссылка занятия сразу открывает короткий вход', () => {
     window.history.replaceState({}, '', '/?room=MamaKabinet-abc12');
     render(<App />);
-    expect(screen.getByText('Вас ждут в комнате MamaKabinet-abc12')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Войти на занятие' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Вас ждут на занятии' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Проверить камеру' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Запустить' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Пуск' })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Я логопед')).not.toBeInTheDocument();
+  });
+
+  it('после входа с рабочего стола созвон открывается отдельным экраном', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(screen.getByRole('button', { name: 'Запустить' }));
+    expect(await screen.findByRole('button', { name: 'Открыть созвон' }, { timeout: 2000 })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Открыть созвон' }));
+    expect(screen.getByRole('heading', { name: 'Созвон с логопедом' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Пуск' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'В кабинет' }));
+    expect(screen.getByRole('button', { name: 'Пуск' })).toBeInTheDocument();
   });
 
   it('ссылка чата просит войти в чат', () => {
@@ -98,5 +114,43 @@ describe('запуск кабинета', () => {
     expect(screen.getByRole('link', { name: /Telegram/ })).toHaveAttribute('href', 'https://t.me/idea_elina');
     await user.click(screen.getByRole('button', { name: 'Запись' }));
     expect(screen.getByRole('heading', { name: 'Запись на занятие' })).toBeInTheDocument();
+  });
+
+  it('на телефоне личный кабинет открывается из Ещё и показывает историю', async () => {
+    window.matchMedia = ((query: string) =>
+      ({
+        matches: query === COMPACT_QUERY,
+        media: query,
+        onchange: null,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+      })) as typeof window.matchMedia;
+    localStorage.setItem('logoped-booking', 'Заявка: Мама');
+    localStorage.setItem('logoped-notes', 'Задание: звук Р');
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(screen.getByRole('button', { name: 'Запустить' }));
+    expect(await screen.findByRole('navigation', { name: 'Главные программы' }, { timeout: 2000 })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Ещё' }));
+    await user.click(screen.getByRole('button', { name: 'Моё' }));
+    const panel = document.getElementById('mobile-profile');
+    expect(panel?.hidden).toBe(false);
+    expect(panel).toHaveTextContent('Запись к логопеду');
+    expect(panel).toHaveTextContent('Блокнот');
+  });
+
+  it('личный кабинет открывается с рабочего стола и хранит карточку в браузере', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(screen.getByRole('button', { name: 'Запустить' }));
+    expect(await screen.findByRole('button', { name: 'Моё' }, { timeout: 2000 })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Моё' }));
+    expect(screen.getByRole('heading', { name: 'Личный кабинет' })).toBeInTheDocument();
+    await user.type(screen.getByLabelText('Имя'), 'Мама');
+    await user.click(screen.getByRole('button', { name: 'Сохранить карточку' }));
+    expect(localStorage.getItem('mama-profile')).toContain('Мама');
   });
 });

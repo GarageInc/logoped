@@ -1,6 +1,7 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { randomHex } from './ids';
 import { DEFAULT_CITY, type ChildAge, type Nanny, type Schedule } from './nannies';
+import { isStaffRole, type StaffMember } from './staff';
 import { readLocal, writeLocal } from './storage';
 
 const url = import.meta.env.VITE_SUPABASE_URL?.trim() ?? '';
@@ -34,6 +35,23 @@ type CheckedNannyRow = {
   duties: string[];
   about: string;
 };
+
+export async function fetchVerifiedStaff(): Promise<StaffMember[] | null> {
+  const db = getClient();
+  if (!db) return null;
+  const { data, error } = await db.rpc('list_verified_staff');
+  if (error || !Array.isArray(data)) return null;
+  return data
+    .filter((row) => row && typeof row.id === 'string' && typeof row.name === 'string' && isStaffRole(row.role))
+    .map((row) => ({
+      id: row.id,
+      name: row.name,
+      role: row.role,
+      city: typeof row.city === 'string' ? row.city : '',
+      about: typeof row.about === 'string' ? row.about : '',
+      verified: true,
+    }));
+}
 
 export async function fetchCheckedNannies(): Promise<Nanny[] | null> {
   const db = getClient();
@@ -176,4 +194,8 @@ export function chatSenderKey() {
 
 export function makeNannyId() {
   return `nanny-${randomHex(8)}`;
+}
+
+export function makeStaffId() {
+  return `staff-${randomHex(8)}`;
 }

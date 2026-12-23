@@ -11,10 +11,18 @@ export function fakeTrack() {
 export function fakeStream() {
   const audio = { ...fakeTrack(), kind: 'audio' };
   const video = fakeTrack();
+  const tracks = [audio, video];
   return {
-    getTracks: () => [audio, video],
-    getAudioTracks: () => [audio],
-    getVideoTracks: () => [video],
+    getTracks: () => tracks,
+    getAudioTracks: () => tracks.filter((track) => track.kind === 'audio'),
+    getVideoTracks: () => tracks.filter((track) => track.kind === 'video'),
+    removeTrack: (track: (typeof tracks)[number]) => {
+      const index = tracks.indexOf(track);
+      if (index >= 0) tracks.splice(index, 1);
+    },
+    addTrack: (track: (typeof tracks)[number]) => {
+      tracks.push(track);
+    },
     audio,
     video,
   };

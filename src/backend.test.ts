@@ -112,6 +112,23 @@ describe('хранилище', () => {
     );
   });
 
+  it('читает только проверенный персонал без контакта', async () => {
+    const backend = await loadBackend(true);
+    rpc.mockResolvedValue({
+      data: [
+        { id: 'staff-1', name: 'Ирина', role: 'therapist', city: 'Казань', about: 'занятия' },
+        { id: 'staff-2', name: 'Битый', role: 'admin' },
+      ],
+      error: null,
+    });
+    const list = await backend.fetchVerifiedStaff();
+    expect(rpc).toHaveBeenCalledWith('list_verified_staff');
+    expect(list).toEqual([
+      { id: 'staff-1', name: 'Ирина', role: 'therapist', city: 'Казань', about: 'занятия', verified: true },
+    ]);
+    expect(list?.[0]).not.toHaveProperty('contact');
+  });
+
   it('ошибка функции считается неудачей', async () => {
     const backend = await loadBackend(true);
     rpc.mockResolvedValue({ data: null, error: { message: 'no' } });

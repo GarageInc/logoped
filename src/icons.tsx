@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 
-export type WindowId = 'cabinet' | 'nannies' | 'call' | 'chat' | 'practice' | 'booking' | 'notes' | 'help';
+export type WindowId = 'cabinet' | 'nannies' | 'call' | 'chat' | 'practice' | 'booking' | 'notes' | 'profile' | 'help';
 
 export function CaptionIcon({ kind }: { kind: 'min' | 'max' | 'restore' | 'close' }) {
   return (
@@ -65,6 +65,13 @@ export function DesktopIcon({ id }: { id: WindowId }) {
         <path d="M16 8v6M32 8v6" stroke="#2f5fad" strokeWidth="2" />
         <rect x="14" y="24" width="6" height="6" fill="#7dce6a" />
         <rect x="24" y="24" width="6" height="6" fill="#d3e5fa" />
+      </svg>
+    ),
+    profile: (
+      <svg viewBox="0 0 48 48" aria-hidden="true">
+        <rect x="8" y="8" width="32" height="32" rx="3" fill="#fff" stroke="#2f5fad" />
+        <circle cx="24" cy="20" r="6" fill="#5b8def" />
+        <path d="M14 36c2-7 18-7 20 0" fill="#5b8def" />
       </svg>
     ),
     notes: (

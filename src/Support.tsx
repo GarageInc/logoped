@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { clinic } from './config';
 
+const SUPPORT_LABEL = 'Поддержка и предложения';
+
 export function SupportWidget({ desk = false }: { desk?: boolean }) {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
@@ -19,7 +21,7 @@ export function SupportWidget({ desk = false }: { desk?: boolean }) {
   return (
     <div className={`support${desk ? ' is-desk' : ''}${open ? ' is-open' : ''}`} ref={root}>
       {open && (
-        <div className="support-card" role="dialog" aria-label="Поддержка">
+        <div className="support-card" role="dialog" aria-label={SUPPORT_LABEL}>
           <p>Напишите, если нужна помощь с кабинетом.</p>
           <a href={clinic.support.telegram} target="_blank" rel="noopener noreferrer">
             Telegram {clinic.support.telegramLabel}
@@ -33,10 +35,10 @@ export function SupportWidget({ desk = false }: { desk?: boolean }) {
         type="button"
         className="support-btn"
         aria-expanded={open}
-        aria-label="Поддержка"
+        aria-label={SUPPORT_LABEL}
         onClick={() => setOpen((value) => !value)}
       >
-        Поддержка
+        {SUPPORT_LABEL}
       </button>
     </div>
   );

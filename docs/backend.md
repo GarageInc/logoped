@@ -5,6 +5,7 @@
 Таблицы закрыты. Браузер вызывает только функции:
 
 - `list_checked_nannies` отдаёт проверенные анкеты без контакта, с городом
+- `list_verified_staff` отдаёт проверенных логопедов и сотрудников без контакта
 - `submit_nanny` принимает анкету с `checked = false`
 - `submit_nanny_request` принимает заявку мамы
 - `submit_booking` принимает запись к логопеду
@@ -16,7 +17,8 @@
 Админские функции:
 - `admin_whoami` подтверждает, что вошедший есть в `admin_users`
 - `admin_list_nanny_requests`, `admin_list_bookings`, `admin_list_nannies`
-- `admin_set_nanny_checked` отмечает анкету проверенной
+- `admin_set_nanny_checked` ставит или снимает бейдж проверки у няни
+- `admin_list_staff`, `admin_save_staff`, `admin_set_staff_verified` ведут персонал и бейдж
 - `admin_list_chat_rooms`, `admin_list_chat_messages`
 - `admin_list_visitors`
 
@@ -44,7 +46,11 @@ npx supabase db reset
 
 ## Проверка анкеты
 
-В админке нажмите **Отметить проверенной**. До этого анкета в поиск не попадает. Контакт лежит в `nanny_contacts`. Заявки мам лежат в `nanny_requests`, записи к логопеду в `bookings`.
+В админке нажмите **Поставить бейдж и показать в поиске**. До этого анкета в поиск не попадает. Контакт лежит в `nanny_contacts`. Заявки мам лежат в `nanny_requests`, записи к логопеду в `bookings`. Персонал лежит в `staff`.
+
+## Бот для администрации
+
+Функция `notify-telegram` шлёт сообщения только в чаты из секрета. Токен и список чатов в git не кладут. Пока секреты не заданы, события копятся в админке и в Telegram не уходят. Как включить бота: [telegram-bot.md](telegram-bot.md).
 
 ## Публичный сайт
 

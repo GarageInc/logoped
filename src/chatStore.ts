@@ -1,5 +1,6 @@
 import { backendConfigured, chatSenderKey, fetchChatMessages, sendChatMessage } from './backend';
 import { randomHex } from './ids';
+import { rememberChatRoom } from './profileStore';
 import { readLocal, writeLocal } from './storage';
 
 export type ChatMessage = {
@@ -97,7 +98,10 @@ export function loadMessages(room: string): ChatMessage[] {
 }
 
 export function saveMessages(room: string, messages: ChatMessage[]) {
-  return writeLocal(chatStorageKey(room), JSON.stringify(messages.slice(-200)));
+  const next = messages.slice(-200);
+  const saved = writeLocal(chatStorageKey(room), JSON.stringify(next));
+  if (saved) rememberChatRoom(room, next);
+  return saved;
 }
 
 export function makeMessageId() {

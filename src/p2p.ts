@@ -14,11 +14,36 @@ const PEER_OPTIONS = {
   },
 };
 
-export function openCamera() {
+export type CameraFacing = 'user' | 'environment';
+
+export function openCamera(facing: CameraFacing = 'user') {
   return navigator.mediaDevices.getUserMedia({
     audio: true,
-    video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 } },
+    video: { facingMode: facing, width: { ideal: 1280 }, height: { ideal: 720 } },
   });
+}
+
+export async function replaceCameraTrack(stream: MediaStream, facing: CameraFacing) {
+  const next = await navigator.mediaDevices.getUserMedia({
+    audio: false,
+    video: { facingMode: facing, width: { ideal: 1280 }, height: { ideal: 720 } },
+  });
+  const fresh = next.getVideoTracks()[0];
+  if (!fresh) {
+    stopStream(next);
+    throw new Error('Камера не найдена');
+  }
+  for (const track of stream.getVideoTracks()) {
+    stream.removeTrack(track);
+    track.stop();
+  }
+  stream.addTrack(fresh);
+  return fresh;
+}
+
+export async function replacePeerVideo(call: MediaConnection | null, track: MediaStreamTrack) {
+  const sender = call?.peerConnection?.getSenders().find((item) => item.track?.kind === 'video');
+  if (sender) await sender.replaceTrack(track);
 }
 
 export function stopStream(stream: MediaStream | null) {

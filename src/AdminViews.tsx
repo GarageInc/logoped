@@ -7,17 +7,21 @@ import type {
   AdminNanny,
   AdminOverview,
   AdminRequest,
+  AdminStaff,
   AdminVisitor,
 } from './adminApi';
 import { agesLabel, eventLabel, roomTitle, scheduleLabel, visitorTitle, whenLabel } from './adminLabels';
+import { staffRoleLabel } from './staff';
+import { VerifiedBadge } from './VerifiedBadge';
 
-export type AdminTab = 'overview' | 'requests' | 'bookings' | 'nannies' | 'chats' | 'visitors' | 'activity';
+export type AdminTab = 'overview' | 'requests' | 'bookings' | 'nannies' | 'staff' | 'chats' | 'visitors' | 'activity';
 
 const TABS: Array<{ id: AdminTab; label: string }> = [
   { id: 'overview', label: 'Сводка' },
   { id: 'requests', label: 'Заявки няням' },
   { id: 'bookings', label: 'Записи к логопеду' },
   { id: 'nannies', label: 'Анкеты нянь' },
+  { id: 'staff', label: 'Персонал' },
   { id: 'chats', label: 'Переписка' },
   { id: 'visitors', label: 'Посетители' },
   { id: 'activity', label: 'Что делали на сайте' },
@@ -248,6 +252,7 @@ export function AdminNannies({
         <Card key={row.id}>
           <p className="admin-kicker">{row.checked ? 'Уже в поиске' : 'Ждёт проверки'}</p>
           <h2>{row.name}</h2>
+          <VerifiedBadge checked={row.checked} />
           <p>
             Связаться: <strong>{row.contact || 'контакт не указан'}</strong>
           </p>
@@ -258,10 +263,93 @@ export function AdminNannies({
           {row.schedule.length > 0 && <p>График: {scheduleLabel(row.schedule)}</p>}
           <p>{row.about}</p>
           <button type="button" className="xp-btn" onClick={() => onToggle(row.id, !row.checked)}>
-            {row.checked ? 'Убрать из поиска' : 'Проверить и показать в поиске'}
+            {row.checked ? 'Снять бейдж и убрать из поиска' : 'Поставить бейдж и показать в поиске'}
           </button>
         </Card>
       ))}
+    </div>
+  );
+}
+
+export function AdminStaffPanel({
+  rows,
+  onSave,
+  onToggle,
+}: {
+  rows: AdminStaff[];
+  onSave: (input: { name: string; role: 'therapist' | 'staff'; city: string; about: string; contact: string }) => void;
+  onToggle: (id: string, verified: boolean) => void;
+}) {
+  return (
+    <div>
+      <form
+        className="admin-staff-form"
+        onSubmit={(event) => {
+          event.preventDefault();
+          const data = new FormData(event.currentTarget);
+          const name = String(data.get('name') ?? '').trim();
+          const role = String(data.get('role') ?? 'therapist') === 'staff' ? 'staff' : 'therapist';
+          if (!name) return;
+          onSave({
+            name,
+            role,
+            city: String(data.get('city') ?? '').trim(),
+            about: String(data.get('about') ?? '').trim(),
+            contact: String(data.get('contact') ?? '').trim(),
+          });
+          event.currentTarget.reset();
+        }}
+      >
+        <h2>Добавить человека</h2>
+        <label className="field">
+          Имя
+          <input name="name" maxLength={80} />
+        </label>
+        <label className="field">
+          Роль
+          <select name="role" defaultValue="therapist">
+            <option value="therapist">Логопед</option>
+            <option value="staff">Сотрудник</option>
+          </select>
+        </label>
+        <label className="field">
+          Город
+          <input name="city" maxLength={80} />
+        </label>
+        <label className="field">
+          Контакт
+          <input name="contact" maxLength={80} />
+        </label>
+        <label className="field">
+          О человеке
+          <textarea name="about" maxLength={2000} />
+        </label>
+        <button type="submit" className="xp-btn is-primary">
+          Сохранить карточку
+        </button>
+      </form>
+      {rows.length === 0 ? (
+        <p>Карточек персонала пока нет.</p>
+      ) : (
+        <div className="admin-list">
+          {rows.map((row) => (
+            <Card key={row.id}>
+              <p className="admin-kicker">{row.verified ? 'Бейдж стоит' : 'Бейджа пока нет'}</p>
+              <h2>{row.name}</h2>
+              <VerifiedBadge checked={row.verified} feminine={row.role !== 'therapist'} />
+              <p>{staffRoleLabel(row.role)}</p>
+              {row.city && <p>Город: {row.city}</p>}
+              <p>
+                Связаться: <strong>{row.contact || 'контакт не указан'}</strong>
+              </p>
+              {row.about && <p>{row.about}</p>}
+              <button type="button" className="xp-btn" onClick={() => onToggle(row.id, !row.verified)}>
+                {row.verified ? 'Снять бейдж проверки' : 'Поставить бейдж проверки'}
+              </button>
+            </Card>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
