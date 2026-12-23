@@ -1,8 +1,10 @@
-import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { clinic } from './config';
 import { CaptionIcon, DesktopIcon, type WindowId } from './icons';
-import { roomFromLocation } from './jitsi';
+import { ChatPanel } from './Chat';
+import { chatFromLocation, roomFromLocation } from './jitsi';
 import { BookingPanel, CabinetPanel, CallPanel, HelpPanel, NanniesPanel, NotesPanel, PracticePanel } from './programs';
+import { SupportWidget } from './Support';
 
 interface DeskWindow {
   id: WindowId;
@@ -18,16 +20,18 @@ interface DeskWindow {
 }
 
 const WINDOW_META: Record<WindowId, { title: string; label: string; w: number; h: number }> = {
-  cabinet: { title: 'Кабинет', label: 'Кабинет', w: 520, h: 380 },
-  nannies: { title: 'Поиск няни', label: 'Няни', w: 720, h: 500 },
+  cabinet: { title: 'Кабинет', label: 'Кабинет', w: 560, h: 540 },
+  nannies: { title: 'Поиск няни', label: 'Няни', w: 780, h: 640 },
   call: { title: 'Созвон с логопедом', label: 'Созвон', w: 720, h: 520 },
+  chat: { title: 'Чат', label: 'Чат', w: 520, h: 500 },
   practice: { title: 'Упражнения', label: 'Упражнения', w: 520, h: 380 },
-  booking: { title: 'Запись', label: 'Запись', w: 420, h: 460 },
+  booking: { title: 'Запись', label: 'Запись', w: 420, h: 500 },
   notes: { title: 'Задание.txt - Блокнот', label: 'Блокнот', w: 420, h: 340 },
-  help: { title: 'Справка', label: 'Справка', w: 420, h: 340 },
+  help: { title: 'Справка', label: 'Справка', w: 420, h: 380 },
 };
 
-const DESKTOP_ORDER: WindowId[] = ['cabinet', 'nannies', 'call', 'practice', 'booking', 'notes', 'help'];
+const DESKTOP_ORDER: WindowId[] = ['cabinet', 'nannies', 'call', 'chat', 'practice', 'booking', 'notes', 'help'];
+const SESSION_IDS: WindowId[] = ['call', 'chat'];
 const ICON_W = 76;
 const ICON_H = 76;
 const ICON_ORIGIN = { x: 10, y: 12 };
@@ -66,7 +70,7 @@ function clampWindow(item: DeskWindow, width: number, height: number): DeskWindo
   };
 }
 
-function initialWindows(openCall: boolean): DeskWindow[] {
+function initialWindows(openCall: boolean, openChat: boolean): DeskWindow[] {
   const width = typeof window === 'undefined' ? 1440 : window.innerWidth;
   const height = typeof window === 'undefined' ? 900 : window.innerHeight;
   const windows: DeskWindow[] = DESKTOP_ORDER.map((id, index) => ({
@@ -78,17 +82,87 @@ function initialWindows(openCall: boolean): DeskWindow[] {
     h: WINDOW_META[id].h,
     z: index + 1,
     minimized: false,
-    maximized: id === 'call' && openCall,
-    open: id === 'cabinet' || (id === 'call' && openCall),
+    maximized: (id === 'call' && openCall) || (id === 'chat' && openChat && !openCall),
+    open: id === 'cabinet' || (id === 'call' && openCall) || (id === 'chat' && openChat),
   }));
   return windows.map((item) => clampWindow(item, width, height));
 }
 
+function WindowChrome({
+  item,
+  active,
+  onOpen,
+  onMinimize,
+  onToggleMaximize,
+  onClose,
+  onTitlePointerDown,
+  onTitlePointerMove,
+  onTitlePointerUp,
+  children,
+}: {
+  item: DeskWindow;
+  active: boolean;
+  onOpen: () => void;
+  onMinimize: () => void;
+  onToggleMaximize: () => void;
+  onClose: () => void;
+  onTitlePointerDown: (event: ReactPointerEvent<HTMLDivElement>) => void;
+  onTitlePointerMove: (event: ReactPointerEvent<HTMLDivElement>) => void;
+  onTitlePointerUp: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <section
+      hidden={!item.open || item.minimized}
+      className={`xp-window${active ? ' is-active' : ''}${item.maximized ? ' is-maximized' : ''}${item.id === 'call' ? ' is-call-window' : ''}${item.id === 'chat' ? ' is-chat-window' : ''}`}
+      style={
+        item.maximized
+          ? { left: 0, top: 0, width: '100%', height: '100%', zIndex: item.z }
+          : { left: item.x, top: item.y, width: item.w, height: item.h, zIndex: item.z }
+      }
+      onMouseDown={(event) => {
+        event.stopPropagation();
+        onOpen();
+      }}
+    >
+      <div
+        className="xp-title"
+        onPointerDown={onTitlePointerDown}
+        onPointerMove={onTitlePointerMove}
+        onPointerUp={onTitlePointerUp}
+        onDoubleClick={onToggleMaximize}
+      >
+        <span className="xp-title-icon">
+          <DesktopIcon id={item.id} />
+        </span>
+        <span>{item.title}</span>
+        <div className="xp-controls">
+          <button type="button" aria-label={`Свернуть ${item.title}`} onClick={onMinimize}>
+            <CaptionIcon kind="min" />
+          </button>
+          <button
+            type="button"
+            aria-label={`${item.maximized ? 'Восстановить' : 'Развернуть'} ${item.title}`}
+            onClick={onToggleMaximize}
+          >
+            <CaptionIcon kind={item.maximized ? 'restore' : 'max'} />
+          </button>
+          <button type="button" className="is-close" aria-label={`Закрыть ${item.title}`} onClick={onClose}>
+            <CaptionIcon kind="close" />
+          </button>
+        </div>
+      </div>
+      <div className="xp-body">{children}</div>
+    </section>
+  );
+}
+
 export default function App() {
   const invitedRoom = roomFromLocation();
+  const invitedChat = chatFromLocation();
   const [phase, setPhase] = useState<Phase>('launch');
   const [boot, setBoot] = useState(0);
-  const [windows, setWindows] = useState<DeskWindow[]>(() => initialWindows(Boolean(invitedRoom)));
+  const [windows, setWindows] = useState<DeskWindow[]>(() => initialWindows(Boolean(invitedRoom), Boolean(invitedChat)));
   const [startOpen, setStartOpen] = useState(false);
   const [selectedIcon, setSelectedIcon] = useState<WindowId | null>(null);
   const [clock, setClock] = useState(() => new Date());
@@ -96,6 +170,9 @@ export default function App() {
   const [poweredOff, setPoweredOff] = useState(false);
   const [callLive, setCallLive] = useState(false);
   const [compact, setCompact] = useState(() => window.matchMedia('(max-width: 980px)').matches);
+  const [compactActive, setCompactActive] = useState<WindowId>(
+    invitedRoom ? 'call' : invitedChat ? 'chat' : 'cabinet',
+  );
   const drag = useRef<{ id: WindowId; dx: number; dy: number } | null>(null);
   const iconDrag = useRef<{ id: WindowId; dx: number; dy: number; moved: boolean } | null>(null);
   const skipIconClick = useRef(false);
@@ -124,13 +201,29 @@ export default function App() {
   useEffect(() => {
     const media = window.matchMedia('(max-width: 980px)');
     const onResize = () => {
-      setCompact(media.matches);
+      const nextCompact = media.matches;
+      setCompact(nextCompact);
       setIconPos((current) => {
         const next = { ...current };
         for (const id of DESKTOP_ORDER) next[id] = clampIcon(current[id], window.innerWidth, window.innerHeight);
         return next;
       });
-      setWindows((list) => list.map((item) => clampWindow(item, window.innerWidth, window.innerHeight)));
+      setWindows((list) =>
+        list.map((item) =>
+          clampWindow(
+            nextCompact
+              ? item
+              : {
+                  ...item,
+                  w: WINDOW_META[item.id].w,
+                  h: WINDOW_META[item.id].h,
+                  maximized: item.id === 'nannies' && item.open ? true : item.maximized,
+                },
+            window.innerWidth,
+            window.innerHeight,
+          ),
+        ),
+      );
     };
     window.addEventListener('resize', onResize);
     media.addEventListener('change', onResize);
@@ -157,18 +250,25 @@ export default function App() {
   };
 
   const openWindow = useCallback((id: WindowId) => {
-    setWindows((list) => raiseWindow(list, id));
+    setWindows((list) =>
+      raiseWindow(list, id).map((item) =>
+        item.id === 'nannies' && id === 'nannies' && !window.matchMedia('(max-width: 980px)').matches
+          ? { ...item, maximized: true }
+          : item,
+      ),
+    );
     setStartOpen(false);
     setSelectedIcon(id);
-    if (window.matchMedia('(max-width: 980px)').matches) {
-      window.requestAnimationFrame(() => {
-        document.getElementById(`mobile-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      });
-    }
+    setCompactActive(id);
   }, []);
 
   const closeWindow = (id: WindowId) => {
     setWindows((list) => list.map((item) => (item.id === id ? { ...item, open: false, maximized: false } : item)));
+    if (id === 'call') setCallLive(false);
+    if (compactActive === id) {
+      const fallback = windows.find((item) => item.open && item.id !== id)?.id ?? 'cabinet';
+      setCompactActive(fallback);
+    }
   };
 
   const minimizeWindow = (id: WindowId) => {
@@ -255,22 +355,28 @@ export default function App() {
     return !current || item.z >= current.z ? item.id : best;
   }, null);
   const timeLabel = clock.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
+  const callWindow = windows.find((item) => item.id === 'call');
+  const chatWindow = windows.find((item) => item.id === 'chat');
 
   const onCallState = useCallback((active: boolean) => {
     setCallLive(active);
     if (!active) return;
     setWindows((list) => raiseWindow(list, 'call').map((item) => (item.id === 'call' ? { ...item, maximized: true } : item)));
+    setCompactActive('call');
   }, []);
 
   const renderBody = (id: WindowId) => {
     if (id === 'cabinet') return <CabinetPanel onOpenCall={() => openWindow('call')} onOpenNannies={() => openWindow('nannies')} />;
     if (id === 'nannies') return <NanniesPanel />;
     if (id === 'call') return <CallPanel onCallState={onCallState} />;
+    if (id === 'chat') return <ChatPanel />;
     if (id === 'practice') return <PracticePanel />;
     if (id === 'booking') return <BookingPanel />;
     if (id === 'notes') return <NotesPanel />;
     return <HelpPanel />;
   };
+
+  const launchLabel = invitedRoom ? 'Войти на занятие' : invitedChat ? 'Войти в чат' : 'Запустить';
 
   if (phase === 'launch') {
     return (
@@ -278,12 +384,18 @@ export default function App() {
         <div className="launch-card">
           <p className="launch-kicker">Помощь мамам</p>
           <h1>{clinic.name}</h1>
+          <p>
+            Мы сами логопеды и сами делаем эту платформу. Нянь и логопедов проверяем. Маме нужен живой человек рядом с
+            ребёнком и на занятии.
+          </p>
           <p>Запустите рабочий стол: найдите няню или зайдите на занятие с логопедом по видеосвязи.</p>
           {invitedRoom && <p className="launch-room">Вас ждут в комнате {invitedRoom}</p>}
+          {invitedChat && <p className="launch-room">Вас ждут в чате {invitedChat}</p>}
           <button type="button" className="launch-btn" onClick={() => setPhase('boot')}>
-            Запустить
+            {launchLabel}
           </button>
         </div>
+        <SupportWidget />
       </div>
     );
   }
@@ -295,12 +407,13 @@ export default function App() {
         <div className="boot-bar">
           <i style={{ width: `${Math.min(boot, 100)}%` }} />
         </div>
+        <SupportWidget />
       </div>
     );
   }
 
   return (
-    <div className={`desk${callLive ? ' is-call' : ''}`}>
+    <div className={`desk${callLive ? ' is-call' : ''}${compact ? ' is-compact' : ''}`}>
       <div className="wallpaper" aria-hidden="true" />
 
       {!compact && (
@@ -325,68 +438,184 @@ export default function App() {
         </div>
       )}
 
+      <div className={`windows-layer${compact ? ' is-compact' : ''}`}>
       {!compact && (
         <div className="desk-stage" ref={stageRef}>
-          {windows.map((item) => (
-            <section
-              key={item.id}
-              hidden={!item.open || item.minimized}
-              className={`xp-window${item.id === activeId ? ' is-active' : ''}${item.maximized ? ' is-maximized' : ''}${item.id === 'call' ? ' is-call-window' : ''}`}
-              style={
-                item.maximized
-                  ? { left: 0, top: 0, width: '100%', height: '100%', zIndex: item.z }
-                  : { left: item.x, top: item.y, width: item.w, height: item.h, zIndex: item.z }
-              }
-              onMouseDown={(event) => {
-                event.stopPropagation();
-                openWindow(item.id);
-              }}
-            >
-              <div
-                className="xp-title"
-                onPointerDown={(event) => onTitlePointerDown(item.id, event)}
-                onPointerMove={onTitlePointerMove}
-                onPointerUp={() => {
+          {windows
+            .filter((item) => !SESSION_IDS.includes(item.id))
+            .map((item) => (
+              <WindowChrome
+                key={item.id}
+                item={item}
+                active={item.id === activeId}
+                onOpen={() => openWindow(item.id)}
+                onMinimize={() => minimizeWindow(item.id)}
+                onToggleMaximize={() => toggleMaximize(item.id)}
+                onClose={() => closeWindow(item.id)}
+                onTitlePointerDown={(event) => onTitlePointerDown(item.id, event)}
+                onTitlePointerMove={onTitlePointerMove}
+                onTitlePointerUp={() => {
                   drag.current = null;
                 }}
-                onDoubleClick={() => toggleMaximize(item.id)}
               >
-                <span className="xp-title-icon">
-                  <DesktopIcon id={item.id} />
-                </span>
-                <span>{item.title}</span>
-                <div className="xp-controls">
-                  <button type="button" aria-label={`Свернуть ${item.title}`} onClick={() => minimizeWindow(item.id)}>
-                    <CaptionIcon kind="min" />
-                  </button>
-                  <button
-                    type="button"
-                    aria-label={`${item.maximized ? 'Восстановить' : 'Развернуть'} ${item.title}`}
-                    onClick={() => toggleMaximize(item.id)}
-                  >
-                    <CaptionIcon kind={item.maximized ? 'restore' : 'max'} />
-                  </button>
-                  <button type="button" className="is-close" aria-label={`Закрыть ${item.title}`} onClick={() => closeWindow(item.id)}>
-                    <CaptionIcon kind="close" />
-                  </button>
-                </div>
-              </div>
-              <div className="xp-body">{renderBody(item.id)}</div>
-            </section>
-          ))}
+                {item.open ? renderBody(item.id) : null}
+              </WindowChrome>
+            ))}
         </div>
       )}
 
       {compact && (
         <div className="mobile-stack">
-          {DESKTOP_ORDER.map((id) => (
-            <section key={id} id={`mobile-${id}`}>
+          <nav className="mobile-nav" aria-label="Программы">
+            {DESKTOP_ORDER.map((id) => (
+              <button
+                key={id}
+                type="button"
+                className={compactActive === id ? 'is-active' : ''}
+                onClick={() => openWindow(id)}
+              >
+                {WINDOW_META[id].label}
+                {id === 'call' && callLive ? ' · идёт' : ''}
+              </button>
+            ))}
+          </nav>
+          {DESKTOP_ORDER.filter((id) => !SESSION_IDS.includes(id)).map((id) => (
+            <section key={id} id={`mobile-${id}`} hidden={compactActive !== id}>
               <h2>{WINDOW_META[id].title}</h2>
               {renderBody(id)}
             </section>
           ))}
         </div>
       )}
+
+      {!poweredOff && callWindow?.open && (
+        <div
+          className={`session-shell${compact ? ' is-compact' : ''}${(compact && compactActive !== 'call') || (!compact && callWindow.minimized) ? ' is-dormant' : ''}`}
+        >
+          <section
+            id="mobile-call"
+            className={`xp-window is-call-window${callWindow.id === activeId ? ' is-active' : ''}${!compact && callWindow.maximized ? ' is-maximized' : ''}`}
+            style={
+              compact
+                ? undefined
+                : callWindow.maximized
+                  ? { left: 0, top: 0, width: '100%', height: '100%', zIndex: callWindow.z }
+                  : { left: callWindow.x, top: callWindow.y, width: callWindow.w, height: callWindow.h, zIndex: callWindow.z }
+            }
+            onMouseDown={(event) => {
+              event.stopPropagation();
+              openWindow('call');
+            }}
+          >
+            {compact ? (
+              <div className="compact-session-head">
+                <h2>{WINDOW_META.call.title}</h2>
+                <button type="button" onClick={() => closeWindow('call')}>
+                  Закрыть
+                </button>
+              </div>
+            ) : (
+              <div
+                className="xp-title"
+                onPointerDown={(event) => onTitlePointerDown('call', event)}
+                onPointerMove={onTitlePointerMove}
+                onPointerUp={() => {
+                  drag.current = null;
+                }}
+                onDoubleClick={() => toggleMaximize('call')}
+              >
+                <span className="xp-title-icon">
+                  <DesktopIcon id="call" />
+                </span>
+                <span>{callWindow.title}</span>
+                <div className="xp-controls">
+                  <button type="button" aria-label={`Свернуть ${callWindow.title}`} onClick={() => minimizeWindow('call')}>
+                    <CaptionIcon kind="min" />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={`${callWindow.maximized ? 'Восстановить' : 'Развернуть'} ${callWindow.title}`}
+                    onClick={() => toggleMaximize('call')}
+                  >
+                    <CaptionIcon kind={callWindow.maximized ? 'restore' : 'max'} />
+                  </button>
+                  <button type="button" className="is-close" aria-label={`Закрыть ${callWindow.title}`} onClick={() => closeWindow('call')}>
+                    <CaptionIcon kind="close" />
+                  </button>
+                </div>
+              </div>
+            )}
+            <div className="xp-body">
+              <CallPanel onCallState={onCallState} />
+            </div>
+          </section>
+        </div>
+      )}
+
+      {!poweredOff && chatWindow?.open && (
+        <div
+          className={`session-shell${compact ? ' is-compact' : ''}${(compact && compactActive !== 'chat') || (!compact && chatWindow.minimized) ? ' is-dormant' : ''}`}
+        >
+          <section
+            id="mobile-chat"
+            className={`xp-window is-chat-window${chatWindow.id === activeId ? ' is-active' : ''}${!compact && chatWindow.maximized ? ' is-maximized' : ''}`}
+            style={
+              compact
+                ? undefined
+                : chatWindow.maximized
+                  ? { left: 0, top: 0, width: '100%', height: '100%', zIndex: chatWindow.z }
+                  : { left: chatWindow.x, top: chatWindow.y, width: chatWindow.w, height: chatWindow.h, zIndex: chatWindow.z }
+            }
+            onMouseDown={(event) => {
+              event.stopPropagation();
+              openWindow('chat');
+            }}
+          >
+            {compact ? (
+              <div className="compact-session-head">
+                <h2>{WINDOW_META.chat.title}</h2>
+                <button type="button" onClick={() => closeWindow('chat')}>
+                  Закрыть
+                </button>
+              </div>
+            ) : (
+              <div
+                className="xp-title"
+                onPointerDown={(event) => onTitlePointerDown('chat', event)}
+                onPointerMove={onTitlePointerMove}
+                onPointerUp={() => {
+                  drag.current = null;
+                }}
+                onDoubleClick={() => toggleMaximize('chat')}
+              >
+                <span className="xp-title-icon">
+                  <DesktopIcon id="chat" />
+                </span>
+                <span>{chatWindow.title}</span>
+                <div className="xp-controls">
+                  <button type="button" aria-label={`Свернуть ${chatWindow.title}`} onClick={() => minimizeWindow('chat')}>
+                    <CaptionIcon kind="min" />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={`${chatWindow.maximized ? 'Восстановить' : 'Развернуть'} ${chatWindow.title}`}
+                    onClick={() => toggleMaximize('chat')}
+                  >
+                    <CaptionIcon kind={chatWindow.maximized ? 'restore' : 'max'} />
+                  </button>
+                  <button type="button" className="is-close" aria-label={`Закрыть ${chatWindow.title}`} onClick={() => closeWindow('chat')}>
+                    <CaptionIcon kind="close" />
+                  </button>
+                </div>
+              </div>
+            )}
+            <div className="xp-body">
+              <ChatPanel />
+            </div>
+          </section>
+        </div>
+      )}
+      </div>
 
       <footer className="taskbar">
         <button type="button" className="start-btn" aria-label="Пуск" onClick={() => setStartOpen((value) => !value)}>
@@ -417,6 +646,9 @@ export default function App() {
                 <button type="button" onClick={() => openWindow('call')}>
                   Созвон
                 </button>
+                <button type="button" onClick={() => openWindow('chat')}>
+                  Чат
+                </button>
                 <button type="button" onClick={() => openWindow('help')}>
                   Справка
                 </button>
@@ -428,16 +660,25 @@ export default function App() {
           </div>
         )}
         <div className="task-buttons">
-          {openWindows.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              className={`${item.minimized ? 'is-min' : ''}${item.id === activeId ? ' is-active' : ''}`}
-              onClick={() => (item.minimized || item.id !== activeId ? openWindow(item.id) : minimizeWindow(item.id))}
-            >
-              {item.title}
-            </button>
-          ))}
+          {(compact ? DESKTOP_ORDER.map((id) => windows.find((item) => item.id === id)).filter(Boolean) as DeskWindow[] : openWindows).map(
+            (item) => (
+              <button
+                key={item.id}
+                type="button"
+                className={`${item.minimized ? 'is-min' : ''}${(!compact && item.id === activeId) || (compact && item.id === compactActive) ? ' is-active' : ''}`}
+                onClick={() => {
+                  if (compact) {
+                    openWindow(item.id);
+                    return;
+                  }
+                  if (item.minimized || item.id !== activeId) openWindow(item.id);
+                  else minimizeWindow(item.id);
+                }}
+              >
+                {item.title}
+              </button>
+            ),
+          )}
         </div>
         <time className="task-clock">{timeLabel}</time>
       </footer>
@@ -450,6 +691,8 @@ export default function App() {
           </button>
         </div>
       )}
+
+      <SupportWidget desk />
     </div>
   );
 }

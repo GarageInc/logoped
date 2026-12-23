@@ -1,10 +1,18 @@
 import { clinic } from './config';
 
-export function makeRoomCode() {
+function makeCode(prefix: string) {
   const bytes = new Uint8Array(5);
   crypto.getRandomValues(bytes);
   const token = Array.from(bytes, (byte) => byte.toString(36).padStart(2, '0')).join('').slice(0, 8);
-  return `${clinic.roomPrefix}-${token}`;
+  return `${prefix}-${token}`;
+}
+
+export function makeRoomCode() {
+  return makeCode(clinic.roomPrefix);
+}
+
+export function makeChatCode() {
+  return makeCode(clinic.chatPrefix);
 }
 
 export function roomFromLocation() {
@@ -12,9 +20,22 @@ export function roomFromLocation() {
   return (params.get('room') ?? '').trim();
 }
 
+export function chatFromLocation() {
+  const params = new URLSearchParams(window.location.search);
+  return (params.get('chat') ?? '').trim();
+}
+
 export function inviteLink(room: string) {
   const url = new URL(window.location.href);
+  url.searchParams.delete('chat');
   url.searchParams.set('room', room);
+  return url.toString();
+}
+
+export function chatInviteLink(room: string) {
+  const url = new URL(window.location.href);
+  url.searchParams.delete('room');
+  url.searchParams.set('chat', room);
   return url.toString();
 }
 

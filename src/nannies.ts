@@ -12,6 +12,8 @@ export interface Nanny {
   duties: string[];
   about: string;
   demo: boolean;
+  checked: boolean;
+  contact?: string;
 }
 
 export const DISTRICTS = ['Вахитовский', 'Советский', 'Приволжский', 'Ново-Савиновский', 'Кировский', 'Московский'];
@@ -43,6 +45,7 @@ export const demoNannies: Nanny[] = [
     duties: ['прогулка', 'еда', 'сад'],
     about: 'Забирает из сада, гуляет и кормит. Спокойно сидит с детьми, которые мало говорят.',
     demo: true,
+    checked: false,
   },
   {
     id: 'demo-maria',
@@ -55,6 +58,7 @@ export const demoNannies: Nanny[] = [
     duties: ['грудничок', 'режим', 'прогулка'],
     about: 'Опыт с малышами до трёх лет. Держит режим сна и кормления.',
     demo: true,
+    checked: false,
   },
   {
     id: 'demo-elena',
@@ -67,6 +71,7 @@ export const demoNannies: Nanny[] = [
     duties: ['уроки', 'кружки', 'прогулка'],
     about: 'Встречает после школы, помогает с уроками и водит на кружки.',
     demo: true,
+    checked: false,
   },
   {
     id: 'demo-olga',
@@ -79,6 +84,7 @@ export const demoNannies: Nanny[] = [
     duties: ['двое детей', 'еда', 'игры'],
     about: 'Может сидеть с двумя детьми сразу. Готовит простой обед.',
     demo: true,
+    checked: false,
   },
   {
     id: 'demo-dina',
@@ -91,25 +97,57 @@ export const demoNannies: Nanny[] = [
     duties: ['грудничок', 'ночь по договорённости'],
     about: 'Помогает маме с младенцем утром или вечером, пока мама на работе или на занятии.',
     demo: true,
+    checked: false,
   },
 ];
+
+function isPostedNanny(value: unknown): value is Nanny {
+  if (!value || typeof value !== 'object') return false;
+  const item = value as Nanny;
+  return (
+    typeof item.id === 'string' &&
+    typeof item.name === 'string' &&
+    typeof item.district === 'string' &&
+    Array.isArray(item.ages) &&
+    Array.isArray(item.schedule) &&
+    typeof item.rate === 'number' &&
+    typeof item.experienceYears === 'number' &&
+    Array.isArray(item.duties) &&
+    typeof item.about === 'string' &&
+    typeof item.demo === 'boolean' &&
+    typeof item.checked === 'boolean'
+  );
+}
 
 export function loadPostedNannies(): Nanny[] {
   try {
     const raw = localStorage.getItem('mama-nannies');
     if (!raw) return [];
-    const parsed = JSON.parse(raw) as Nanny[];
-    return Array.isArray(parsed) ? parsed : [];
+    const parsed = JSON.parse(raw) as unknown;
+    return Array.isArray(parsed) ? parsed.filter(isPostedNanny) : [];
   } catch {
     return [];
   }
 }
 
 export function savePostedNanny(nanny: Nanny) {
-  const next = [nanny, ...loadPostedNannies().filter((item) => item.id !== nanny.id)];
-  localStorage.setItem('mama-nannies', JSON.stringify(next));
+  try {
+    const next = [nanny, ...loadPostedNannies().filter((item) => item.id !== nanny.id)];
+    localStorage.setItem('mama-nannies', JSON.stringify(next));
+    return true;
+  } catch {
+    return false;
+  }
 }
 
-export function allNannies() {
-  return [...loadPostedNannies(), ...demoNannies];
+export function allNannies(shared: Nanny[] = []) {
+  const localChecked = loadPostedNannies().filter((item) => item.checked);
+  const seen = new Set<string>();
+  const live: Nanny[] = [];
+  for (const item of [...shared, ...localChecked]) {
+    if (!item.checked || seen.has(item.id)) continue;
+    seen.add(item.id);
+    live.push(item);
+  }
+  return [...live, ...demoNannies];
 }

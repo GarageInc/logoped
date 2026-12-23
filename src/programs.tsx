@@ -1,7 +1,17 @@
 import { useEffect, useRef, useState } from 'react';
 import { clinic } from './config';
+import { LocalOnlyNote } from './LocalOnlyNote';
 import { inviteLink, isZoomUrl, makeRoomCode, roomFromLocation } from './jitsi';
-import { attachStream, createPeer, openCamera, stopStream, waitForPeer, type MediaConnection, type Peer } from './p2p';
+import {
+  attachStream,
+  createPeer,
+  openCamera,
+  peerErrorText,
+  stopStream,
+  waitForPeer,
+  type MediaConnection,
+  type Peer,
+} from './p2p';
 import {
   AGE_LABEL,
   DISTRICTS,
@@ -12,6 +22,7 @@ import {
   type Nanny,
   type Schedule,
 } from './nannies';
+import { backendConfigured, fetchCheckedNannies, makeNannyId, submitBooking, submitNanny, submitNannyRequest } from './backend';
 
 const PRACTICE = [
   {
@@ -23,7 +34,7 @@ const PRACTICE = [
   {
     id: 'sounds',
     title: 'Звуки',
-    lead: 'Повторяйте медленно, глядя в камеру. Логопед поправит положение языка.',
+    lead: 'Повторяйте медленно. На созвоне логопед поправит положение языка.',
     items: ['ра-ро-ру-ры', 'ла-ло-лу-лы', 'ша-шо-шу-ши', 'са-со-су-сы'],
   },
   {
@@ -55,8 +66,9 @@ function readStored(key: string) {
 function writeStored(key: string, value: string) {
   try {
     localStorage.setItem(key, value);
+    return true;
   } catch {
-    /* private mode can block storage */
+    return false;
   }
 }
 
@@ -72,19 +84,26 @@ export function CabinetPanel({
       <h2>{clinic.name}</h2>
       <p className="panel-role">Помощь мамам в Казани</p>
       <p className="panel-lead">
-        Здесь можно найти няню на нужные часы и выйти на занятие с логопедом по видеосвязи.
+        Сервис важен, потому что маме нужен живой человек рядом с ребёнком и на занятии. Мы сами логопеды и сами делаем
+        эту платформу.
       </p>
+      <ul className="why-list">
+        <li>Нянь и логопедов проверяем сами, до того как человек попадает к семье. В поиске пока примеры анкет, живые появятся после проверки.</li>
+        <li>Занятия ведут логопеды. На созвоне видно лицо, губы и язык.</li>
+        <li>Платформу разрабатываем сами, поэтому созвон и поиск живут в одном кабинете.</li>
+        <li>Поддержка тоже живая: можно написать человеку, а не ждать автоответ.</li>
+      </ul>
       <div className="home-cards">
         <article>
           <h3>Няня</h3>
-          <p>Подберите человека по району, возрасту ребёнка, графику и ставке. Заявку можно оставить прямо в карточке.</p>
+          <p>Подберите человека по району, возрасту ребёнка, графику и ставке. В списке пока примеры анкет, живые няни появятся после проверки.</p>
           <button type="button" className="xp-btn is-primary" onClick={onOpenNannies}>
             Найти няню
           </button>
         </article>
         <article>
           <h3>Логопед</h3>
-          <p>Созвон идёт на сайте: видно лицо, губы и язык. Логопед создаёт комнату и присылает ссылку.</p>
+          <p>Занятие идёт с живым логопедом по видеосвязи. Комнату открывает специалист и присылает ссылку.</p>
           <button type="button" className="xp-btn" onClick={onOpenCall}>
             Открыть созвон
           </button>
@@ -96,6 +115,7 @@ export function CabinetPanel({
 
 export function NanniesPanel() {
   const [nannies, setNannies] = useState<Nanny[]>(() => allNannies());
+  const shared = backendConfigured();
   const [query, setQuery] = useState('');
   const [district, setDistrict] = useState('');
   const [age, setAge] = useState<ChildAge | ''>('');
@@ -111,9 +131,11 @@ export function NanniesPanel() {
   const [postDistrict, setPostDistrict] = useState(DISTRICTS[0]);
   const [postRate, setPostRate] = useState('450');
   const [postAbout, setPostAbout] = useState('');
+  const [postContact, setPostContact] = useState('');
   const [postAges, setPostAges] = useState<ChildAge[]>(['1-3']);
   const [postSchedule, setPostSchedule] = useState<Schedule[]>(['day']);
   const [postSaved, setPostSaved] = useState('');
+  const [postCopy, setPostCopy] = useState('');
 
   const filtered = nannies.filter((nanny) => {
     const hay = `${nanny.name} ${nanny.district} ${nanny.about} ${nanny.duties.join(' ')}`.toLowerCase();
@@ -126,7 +148,22 @@ export function NanniesPanel() {
   });
   const selected = filtered.find((item) => item.id === selectedId) ?? filtered[0] ?? null;
 
-  const sendRequest = () => {
+  useEffect(() => {
+    setRequestSaved('');
+  }, [selected?.id]);
+
+  useEffect(() => {
+    let alive = true;
+    void fetchCheckedNannies().then((rows) => {
+      if (!alive || !rows) return;
+      setNannies(allNannies(rows));
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  const sendRequest = async () => {
     if (!selected) return;
     if (!requestName.trim() || !requestContact.trim()) {
       setRequestSaved('Укажите имя и как с вами связаться.');
@@ -140,32 +177,78 @@ export function NanniesPanel() {
     ]
       .filter(Boolean)
       .join('\n');
-    writeStored(`mama-nanny-request-${selected.id}`, text);
+    const localOk = writeStored(`mama-nanny-request-${selected.id}`, text);
+    if (shared) {
+      const sent = await submitNannyRequest({
+        nannyId: selected.id,
+        nannyName: selected.name,
+        district: selected.district,
+        momName: requestName.trim(),
+        contact: requestContact.trim(),
+        note: requestNote.trim(),
+      });
+      if (sent) {
+        setRequestSaved(`${text}\n\nЗаявку отправили команде. Няне её передадут после проверки.`);
+        return;
+      }
+    }
+    if (!localOk) {
+      setRequestSaved('Не получилось сохранить заявку. Скопируйте текст и пришлите в поддержку.');
+      return;
+    }
     setRequestSaved(text);
   };
 
-  const postNanny = () => {
-    if (!postName.trim() || !postAbout.trim() || postAges.length === 0 || postSchedule.length === 0) {
-      setPostSaved('Напишите имя, о себе, возраст детей и график.');
+  const copySaved = async (text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      /* the text is already on screen */
+    }
+  };
+
+  const postNanny = async () => {
+    if (!postName.trim() || !postAbout.trim() || !postContact.trim() || postAges.length === 0 || postSchedule.length === 0) {
+      setPostSaved('Напишите имя, телефон или Telegram, о себе, возраст детей и график.');
       return;
     }
     const nanny: Nanny = {
-      id: `local-${Date.now()}`,
+      id: shared ? makeNannyId() : `local-${Date.now()}`,
       name: postName.trim(),
       district: postDistrict,
       ages: postAges,
       schedule: postSchedule,
-      rate: Number(postRate) || 450,
+      rate: Math.round(Number(postRate)) || 450,
       experienceYears: 1,
       duties: ['по договорённости'],
       about: postAbout.trim(),
       demo: false,
+      checked: false,
+      contact: postContact.trim(),
     };
-    savePostedNanny(nanny);
+    const localOk = savePostedNanny(nanny);
+    const remoteOk = shared ? await submitNanny(nanny) : false;
+    if (!localOk && !remoteOk) {
+      setPostSaved('Не получилось сохранить анкету. Напишите в поддержку.');
+      setPostCopy('');
+      return;
+    }
+    const text = [
+      `Анкета няни: ${nanny.name}`,
+      `Контакт: ${nanny.contact}`,
+      `Район: ${nanny.district}`,
+      `Ставка: ${nanny.rate} ₽/час`,
+      `Возраст: ${nanny.ages.map((item) => AGE_LABEL[item]).join(', ')}`,
+      `График: ${nanny.schedule.map((item) => SCHEDULE_LABEL[item]).join(', ')}`,
+      nanny.about,
+    ].join('\n');
     setNannies(allNannies());
-    setSelectedId(nanny.id);
-    setTab('search');
-    setPostSaved('Анкета сохранена в этом браузере и появилась в поиске.');
+    setPostCopy(text);
+    setPostSaved(
+      remoteOk
+        ? 'Анкету отправили на проверку. В поиск она попадёт после проверки.'
+        : 'Анкету сохранили в этом браузере. В поиск она попадёт после проверки. Чтобы её разобрали, скопируйте текст и пришлите в поддержку.',
+    );
   };
 
   return (
@@ -175,16 +258,24 @@ export function NanniesPanel() {
           Найти няню
         </button>
         <button type="button" className={tab === 'post' ? 'is-active' : ''} onClick={() => setTab('post')}>
-          Я няня
+          Оставить анкету
         </button>
       </div>
       {tab === 'post' ? (
         <div className="panel">
           <h2>Анкета няни</h2>
-          <p className="panel-lead">Анкета остаётся в этом браузере и сразу попадает в поиск на этом компьютере.</p>
+          <p className="panel-lead">
+            Нянь проверяем сами. Анкета в поиск не попадает, пока её не проверят.
+            {shared ? ' Контакт остаётся у команды и в поиске не показывается.' : ' После сохранения пришлите текст в поддержку.'}
+          </p>
+          <LocalOnlyNote extra={shared ? 'Другие посетители эту анкету не увидят, пока её не проверят.' : 'Другие посетители эту анкету не увидят.'} />
           <label className="field">
             Имя
             <input value={postName} onChange={(event) => setPostName(event.target.value)} />
+          </label>
+          <label className="field">
+            Телефон или Telegram
+            <input value={postContact} onChange={(event) => setPostContact(event.target.value)} />
           </label>
           <label className="field">
             Район
@@ -234,38 +325,64 @@ export function NanniesPanel() {
             О себе
             <textarea value={postAbout} onChange={(event) => setPostAbout(event.target.value)} rows={4} />
           </label>
-          <button type="button" className="xp-btn is-primary" onClick={postNanny}>
-            Опубликовать
+          <button type="button" className="xp-btn is-primary" onClick={() => void postNanny()}>
+            {shared ? 'Отправить анкету' : 'Сохранить анкету'}
           </button>
           {postSaved && <p className="status-line">{postSaved}</p>}
+          {postCopy && (
+            <>
+              <pre className="saved-note">{postCopy}</pre>
+              <button type="button" className="xp-btn" onClick={() => void copySaved(postCopy)}>
+                Скопировать анкету
+              </button>
+            </>
+          )}
         </div>
       ) : (
         <>
+          <p className="nanny-note">
+            Нянь проверяем до знакомства с семьёй. Сейчас в списке примеры анкет, чтобы было видно, как устроен поиск.
+          </p>
           <div className="nanny-filters">
-            <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Имя, район, навык" />
-            <select value={district} onChange={(event) => setDistrict(event.target.value)}>
-              <option value="">Все районы</option>
-              {DISTRICTS.map((item) => (
-                <option key={item}>{item}</option>
-              ))}
-            </select>
-            <select value={age} onChange={(event) => setAge(event.target.value as ChildAge | '')}>
-              <option value="">Любой возраст</option>
-              {(Object.keys(AGE_LABEL) as ChildAge[]).map((item) => (
-                <option key={item} value={item}>
-                  {AGE_LABEL[item]}
-                </option>
-              ))}
-            </select>
-            <select value={schedule} onChange={(event) => setSchedule(event.target.value as Schedule | '')}>
-              <option value="">Любой график</option>
-              {(Object.keys(SCHEDULE_LABEL) as Schedule[]).map((item) => (
-                <option key={item} value={item}>
-                  {SCHEDULE_LABEL[item]}
-                </option>
-              ))}
-            </select>
-            <input value={maxRate} onChange={(event) => setMaxRate(event.target.value)} placeholder="Ставка до, ₽" />
+            <label className="filter-field">
+              Поиск
+              <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Имя, район, навык" />
+            </label>
+            <label className="filter-field">
+              Район
+              <select value={district} onChange={(event) => setDistrict(event.target.value)}>
+                <option value="">Все районы</option>
+                {DISTRICTS.map((item) => (
+                  <option key={item}>{item}</option>
+                ))}
+              </select>
+            </label>
+            <label className="filter-field">
+              Возраст
+              <select value={age} onChange={(event) => setAge(event.target.value as ChildAge | '')}>
+                <option value="">Любой возраст</option>
+                {(Object.keys(AGE_LABEL) as ChildAge[]).map((item) => (
+                  <option key={item} value={item}>
+                    {AGE_LABEL[item]}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="filter-field">
+              График
+              <select value={schedule} onChange={(event) => setSchedule(event.target.value as Schedule | '')}>
+                <option value="">Любой график</option>
+                {(Object.keys(SCHEDULE_LABEL) as Schedule[]).map((item) => (
+                  <option key={item} value={item}>
+                    {SCHEDULE_LABEL[item]}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="filter-field">
+              Ставка до, ₽
+              <input value={maxRate} onChange={(event) => setMaxRate(event.target.value)} placeholder="Например 500" />
+            </label>
           </div>
           <div className="nanny-split">
             <ul className="nanny-list">
@@ -293,7 +410,7 @@ export function NanniesPanel() {
                 <h2>{selected.name}</h2>
                 <p className="panel-role">
                   {selected.district}, {clinic.city}
-                  {selected.demo ? ' · пример анкеты' : ''}
+                  {selected.demo ? ' · пример анкеты' : selected.checked ? ' · проверена' : ''}
                 </p>
                 <p>{selected.about}</p>
                 <p>
@@ -303,22 +420,40 @@ export function NanniesPanel() {
                 <p>Возраст: {selected.ages.map((item) => AGE_LABEL[item]).join(', ')}</p>
                 <p>График: {selected.schedule.map((item) => SCHEDULE_LABEL[item]).join(', ')}</p>
                 <p>Может: {selected.duties.join(', ')}</p>
+                <LocalOnlyNote
+                  extra={
+                    shared
+                      ? 'Заявку увидит команда. Няне её передадут после проверки.'
+                      : 'Няня не увидит заявку, пока вы сами не пришлёте текст в поддержку. Имя и контакт остаются в этом браузере.'
+                  }
+                />
                 <label className="field">
                   Ваше имя
-                  <input value={requestName} onChange={(event) => setRequestName(event.target.value)} />
+                  <input value={requestName} onChange={(event) => setRequestName(event.target.value)} maxLength={80} />
                 </label>
                 <label className="field">
                   Телефон или Telegram
-                  <input value={requestContact} onChange={(event) => setRequestContact(event.target.value)} />
+                  <input value={requestContact} onChange={(event) => setRequestContact(event.target.value)} maxLength={80} />
                 </label>
                 <label className="field">
                   Когда нужна помощь
                   <textarea value={requestNote} onChange={(event) => setRequestNote(event.target.value)} rows={3} />
                 </label>
-                <button type="button" className="xp-btn is-primary" onClick={sendRequest}>
-                  Оставить заявку
-                </button>
-                {requestSaved && <pre className="saved-note">{requestSaved}</pre>}
+                <div className="nanny-card-actions">
+                  <button type="button" className="xp-btn is-primary" onClick={() => void sendRequest()}>
+                    {shared ? 'Отправить заявку' : 'Сохранить текст заявки'}
+                  </button>
+                </div>
+                {requestSaved && (
+                  <>
+                    <pre className="saved-note">{requestSaved}</pre>
+                    {requestSaved.includes('Контакт:') && !requestSaved.includes('Заявку отправили команде') && (
+                      <button type="button" className="xp-btn" onClick={() => void copySaved(requestSaved)}>
+                        Скопировать текст
+                      </button>
+                    )}
+                  </>
+                )}
               </div>
             )}
           </div>
@@ -346,6 +481,13 @@ export function CallPanel({ onCallState }: { onCallState?: (active: boolean) => 
   const localRef = useRef<MediaStream | null>(null);
   const retryRef = useRef(0);
   const connectedRef = useRef(false);
+  const roleRef = useRef(role);
+  const inCallRef = useRef(false);
+  const dialingRef = useRef(false);
+  const startingRef = useRef(false);
+  const aliveRef = useRef(true);
+  roleRef.current = role;
+  inCallRef.current = inCall;
 
   useEffect(() => {
     onCallState?.(inCall);
@@ -360,7 +502,10 @@ export function CallPanel({ onCallState }: { onCallState?: (active: boolean) => 
   }, [remoteStream, inCall]);
 
   useEffect(() => {
+    aliveRef.current = true;
     return () => {
+      aliveRef.current = false;
+      startingRef.current = false;
       window.clearTimeout(retryRef.current);
       callRef.current?.close();
       peerRef.current?.destroy();
@@ -370,8 +515,11 @@ export function CallPanel({ onCallState }: { onCallState?: (active: boolean) => 
 
   const stopCall = () => {
     window.clearTimeout(retryRef.current);
-    callRef.current?.close();
+    inCallRef.current = false;
+    startingRef.current = false;
+    const prev = callRef.current;
     callRef.current = null;
+    prev?.close();
     peerRef.current?.destroy();
     peerRef.current = null;
     stopStream(localRef.current);
@@ -379,28 +527,69 @@ export function CallPanel({ onCallState }: { onCallState?: (active: boolean) => 
     setLocalStream(null);
     setRemoteStream(null);
     connectedRef.current = false;
+    dialingRef.current = false;
     setInCall(false);
     setStatus('Созвон завершён.');
   };
 
   const bindCall = (call: MediaConnection) => {
     callRef.current = call;
+    dialingRef.current = true;
     call.on('stream', (stream) => {
+      if (callRef.current !== call) return;
       connectedRef.current = true;
+      dialingRef.current = false;
       window.clearTimeout(retryRef.current);
       setRemoteStream(stream);
       setStatus('Собеседник на связи.');
     });
     call.on('close', () => {
+      if (callRef.current !== call) return;
       connectedRef.current = false;
+      dialingRef.current = false;
       setRemoteStream(null);
-      setStatus('Собеседник вышел. Можно подождать повторного входа.');
+      if (!inCallRef.current || !localRef.current) return;
+      if (roleRef.current === 'patient') {
+        setStatus('Связь оборвалась. Звоним снова...');
+        window.clearTimeout(retryRef.current);
+        retryRef.current = window.setTimeout(() => {
+          if (!connectedRef.current) dialPatient(room.trim());
+        }, 1200);
+        return;
+      }
+      setStatus('Собеседник вышел. Ждём повторного входа.');
     });
+  };
+
+  const dialPatient = (roomName: string) => {
+    const peer = peerRef.current;
+    const stream = localRef.current;
+    if (!peer || !stream || connectedRef.current) return;
+    window.clearTimeout(retryRef.current);
+    if (dialingRef.current && callRef.current) {
+      retryRef.current = window.setTimeout(() => {
+        if (connectedRef.current) return;
+        dialingRef.current = false;
+        const prev = callRef.current;
+        callRef.current = null;
+        prev?.close();
+        dialPatient(roomName);
+      }, 8000);
+      return;
+    }
+    dialingRef.current = true;
+    const call = peer.call(roomName, stream);
+    bindCall(call);
+    setStatus('Звоним логопеду...');
+    retryRef.current = window.setTimeout(() => {
+      if (!connectedRef.current) dialPatient(roomName);
+    }, 8000);
   };
 
   const startCall = async () => {
     const displayName = name.trim();
     const roomName = room.trim();
+    if (inCallRef.current || startingRef.current) return;
     if (!displayName) {
       setStatus('Напишите, как вас показать на занятии.');
       return;
@@ -410,13 +599,20 @@ export function CallPanel({ onCallState }: { onCallState?: (active: boolean) => 
       return;
     }
     writeStored('logoped-name', displayName);
+    startingRef.current = true;
     connectedRef.current = false;
+    dialingRef.current = false;
     setStatus('Подключаем камеру и микрофон...');
     try {
       const stream = await openCamera();
+      if (!aliveRef.current) {
+        stopStream(stream);
+        return;
+      }
       localRef.current = stream;
       setLocalStream(stream);
       setInCall(true);
+      inCallRef.current = true;
       const url = new URL(window.location.href);
       url.searchParams.set('room', roomName);
       window.history.replaceState(null, '', url);
@@ -425,41 +621,55 @@ export function CallPanel({ onCallState }: { onCallState?: (active: boolean) => 
         const peer = createPeer(roomName);
         peerRef.current = peer;
         peer.on('call', (call) => {
+          const prev = callRef.current;
+          callRef.current = null;
+          prev?.close();
           call.answer(stream);
           bindCall(call);
         });
         peer.on('error', (error) => {
-          setStatus(error.message || 'Не получилось открыть комнату.');
+          setStatus(peerErrorText(error, 'Не получилось открыть комнату.'));
         });
         await waitForPeer(peer);
-        setStatus('Комната открыта. Ждём ученика по ссылке.');
+        if (!aliveRef.current) {
+          peer.destroy();
+          return;
+        }
+        if (!connectedRef.current) setStatus('Комната открыта. Ждём ученика по ссылке.');
+        startingRef.current = false;
         return;
       }
 
       const peer = createPeer();
       peerRef.current = peer;
-      peer.on('error', () => {
-        if (!connectedRef.current) setStatus('Ждём логопеда в комнате...');
+      peer.on('error', (error) => {
+        if (!connectedRef.current) {
+          const text = peerErrorText(error, 'Ждём логопеда в комнате...');
+          setStatus(text === 'Собеседник ещё не в комнате.' ? 'Ждём логопеда в комнате...' : text);
+        }
       });
       await waitForPeer(peer);
-
-      const dial = () => {
-        if (!peerRef.current || !localRef.current || connectedRef.current) return;
-        callRef.current?.close();
-        const call = peer.call(roomName, localRef.current);
-        bindCall(call);
-        setStatus('Звоним логопеду...');
-        retryRef.current = window.setTimeout(() => {
-          if (!connectedRef.current) dial();
-        }, 2500);
-      };
-      dial();
+      if (!aliveRef.current) {
+        peer.destroy();
+        return;
+      }
+      startingRef.current = false;
+      dialPatient(roomName);
     } catch (error) {
+      startingRef.current = false;
+      inCallRef.current = false;
+      window.clearTimeout(retryRef.current);
+      const prev = callRef.current;
+      callRef.current = null;
+      prev?.close();
+      peerRef.current?.destroy();
+      peerRef.current = null;
       stopStream(localRef.current);
       localRef.current = null;
       setLocalStream(null);
+      setRemoteStream(null);
       setInCall(false);
-      setStatus(error instanceof Error ? error.message : 'Не получилось начать созвон.');
+      setStatus(peerErrorText(error, 'Не получилось начать созвон. Разрешите камеру и микрофон.'));
     }
   };
 
@@ -509,8 +719,8 @@ export function CallPanel({ onCallState }: { onCallState?: (active: boolean) => 
             <div className="panel">
               <h2>Видеосвязь с логопедом</h2>
               <p className="panel-lead">
-                Звонок идёт напрямую между двумя браузерами на этом сайте. Логопед открывает комнату, ученик заходит по
-                ссылке.
+                Занятие ведёт живой логопед. Мы сами логопеды, поэтому созвон сделали на своей платформе: видно лицо, губы
+                и язык. Специалист открывает комнату, ученик заходит по ссылке.
               </p>
               <div className="choice-row">
                 <label>
@@ -524,7 +734,7 @@ export function CallPanel({ onCallState }: { onCallState?: (active: boolean) => 
               </div>
               <label className="field">
                 Имя на занятии
-                <input value={name} onChange={(event) => setName(event.target.value)} autoComplete="name" />
+                <input value={name} onChange={(event) => setName(event.target.value)} autoComplete="name" maxLength={40} />
               </label>
               <label className="field">
                 Код комнаты
@@ -617,6 +827,7 @@ export function PracticePanel() {
       <div className="split-main panel">
         <h2>{current.title}</h2>
         <p className="panel-lead">{current.lead}</p>
+        <p>Это текст для самостоятельной тренировки. На занятии логопед поправит звук вживую.</p>
         <ol>
           {current.items.map((line) => (
             <li key={line}>{line}</li>
@@ -628,13 +839,14 @@ export function PracticePanel() {
 }
 
 export function BookingPanel() {
+  const shared = backendConfigured();
   const [name, setName] = useState('');
   const [contact, setContact] = useState('');
   const [when, setWhen] = useState('');
   const [note, setNote] = useState('');
   const [saved, setSaved] = useState(() => readStored('logoped-booking') ?? '');
 
-  const submit = () => {
+  const submit = async () => {
     if (!name.trim() || !contact.trim()) {
       setSaved('Укажите имя и как с вами связаться.');
       return;
@@ -642,21 +854,43 @@ export function BookingPanel() {
     const text = [`Заявка: ${name.trim()}`, `Контакт: ${contact.trim()}`, when.trim() ? `Когда удобно: ${when.trim()}` : '', note.trim()]
       .filter(Boolean)
       .join('\n');
-    writeStored('logoped-booking', text);
+    const localOk = writeStored('logoped-booking', text);
+    if (shared) {
+      const sent = await submitBooking({
+        name: name.trim(),
+        contact: contact.trim(),
+        when: when.trim(),
+        note: note.trim(),
+      });
+      if (sent) {
+        setSaved(`${text}\n\nЗаявку отправили команде.`);
+        return;
+      }
+    }
+    if (!localOk) {
+      setSaved('Не получилось сохранить заявку. Скопируйте текст и пришлите в поддержку.');
+      return;
+    }
     setSaved(text);
   };
 
   return (
     <div className="panel">
       <h2>Запись на занятие</h2>
-      <p className="panel-lead">Заявка сохраняется в этом браузере. Логопед увидит её, когда вы пришлёте текст или зайдёте на созвон.</p>
+      <LocalOnlyNote
+        extra={
+          shared
+            ? 'Заявку увидит команда. Созвон заявку сам не отправляет.'
+            : 'Логопед не увидит заявку, пока вы сами не пришлёте текст в поддержку. Созвон заявку сам не отправляет.'
+        }
+      />
       <label className="field">
         Имя
-        <input value={name} onChange={(event) => setName(event.target.value)} />
+        <input value={name} onChange={(event) => setName(event.target.value)} maxLength={80} />
       </label>
       <label className="field">
         Телефон или Telegram
-        <input value={contact} onChange={(event) => setContact(event.target.value)} />
+        <input value={contact} onChange={(event) => setContact(event.target.value)} maxLength={80} />
       </label>
       <label className="field">
         Когда удобно
@@ -667,9 +901,20 @@ export function BookingPanel() {
         <textarea value={note} onChange={(event) => setNote(event.target.value)} rows={4} />
       </label>
       <div className="dialog-actions">
-        <button type="button" className="xp-btn is-primary" onClick={submit}>
-          Сохранить заявку
+        <button type="button" className="xp-btn is-primary" onClick={() => void submit()}>
+          {shared ? 'Отправить заявку' : 'Сохранить заявку'}
         </button>
+        {saved.includes('Контакт:') && !saved.includes('Заявку отправили команде') && (
+          <button
+            type="button"
+            className="xp-btn"
+            onClick={() => {
+              void navigator.clipboard.writeText(saved).catch(() => undefined);
+            }}
+          >
+            Скопировать текст
+          </button>
+        )}
       </div>
       {saved && <pre className="saved-note">{saved}</pre>}
     </div>
@@ -683,25 +928,49 @@ export function NotesPanel() {
   }, [note]);
   return (
     <div className="notes-panel">
+      <LocalOnlyNote local extra="Блокнот остаётся в этом браузере." />
       <textarea value={note} onChange={(event) => setNote(event.target.value)} aria-label="Домашнее задание" />
     </div>
   );
 }
 
 export function HelpPanel() {
+  const shared = backendConfigured();
   return (
     <div className="panel">
       <h2>Как пользоваться кабинетом</h2>
+      <p>
+        Мы сами логопеды и сами делаем платформу. Нянь и логопедов проверяем. Маме нужен живой человек: на занятии и рядом
+        с ребёнком.
+      </p>
       <ol>
-        <li>Нажмите Запустить на первом экране.</li>
-        <li>Для няни откройте программу Няни, задайте район, возраст и график.</li>
+        <li>Справка уже внутри запущенного кабинета. На первом экране нажмите Запустить, если стол ещё не открыт.</li>
+        <li>Для няни откройте программу Няни, задайте район, возраст и график. В списке пока примеры анкет.</li>
+        <li>
+          {shared
+            ? 'Отправьте заявку няне. Команда её увидит и передаст няне после проверки.'
+            : 'Сохраните текст заявки и пришлите его в поддержку. Няня сама заявку из браузера не получит.'}
+        </li>
         <li>Для логопеда откройте Созвон. Логопед создаёт комнату и копирует ссылку.</li>
         <li>Мама открывает ссылку, пишет имя и входит.</li>
+        <li>
+          {shared
+            ? 'Для переписки откройте Чат. Один человек создаёт комнату, второй заходит по ссылке. История комнаты сохраняется, её увидит тот, кто знает код.'
+            : 'Для переписки откройте Чат. Один человек создаёт комнату, второй заходит по ссылке. Если чат не соединился, напишите в поддержку.'}
+        </li>
         <li>Разрешите камеру и микрофон. Для звуков лучше наушники.</li>
       </ol>
       <p>
         Если прямой созвон не соединился, проверьте сеть и вкладку Zoom: туда можно вставить ссылку уже назначенной
-        встречи.
+        встречи. Часть сетей соединяется только через запасной путь.
+      </p>
+      <p>
+        {shared
+          ? 'Личных кабинетов пока нет. Заявки, анкеты и чат хранятся у сервиса. Блокнот остаётся в этом браузере.'
+          : 'Данные сохраняются только в этом браузере. Личных кабинетов пока нет.'}
+      </p>
+      <p>
+        Поддержка в правом нижнем углу: Telegram {clinic.support.telegramLabel} и Instagram {clinic.support.instagramLabel}.
       </p>
     </div>
   );
