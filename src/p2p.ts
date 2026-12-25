@@ -1,18 +1,102 @@
 import Peer, { type DataConnection, type MediaConnection } from 'peerjs';
 
-const PEER_OPTIONS = {
-  config: {
-    iceServers: [
-      { urls: 'stun:stun.l.google.com:19302' },
-      { urls: 'stun:stun1.l.google.com:19302' },
-      {
-        urls: ['turn:eu-0.turn.peerjs.com:3478', 'turn:us-0.turn.peerjs.com:3478'],
-        username: 'peerjs',
-        credential: 'peerjsp',
-      },
-    ],
-  },
+export type IceServer = {
+  urls: string | string[];
+  username?: string;
+  credential?: string;
 };
+
+const DEFAULT_ICE_SERVERS: IceServer[] = [
+  { urls: 'stun:stun.l.google.com:19302' },
+  { urls: 'stun:stun1.l.google.com:19302' },
+  { urls: 'stun:stun.cloudflare.com:3478' },
+  {
+    urls: ['turn:eu-0.turn.peerjs.com:3478', 'turn:us-0.turn.peerjs.com:3478'],
+    username: 'peerjs',
+    credential: 'peerjsp',
+  },
+];
+
+let iceServers: IceServer[] = DEFAULT_ICE_SERVERS.map((item) => ({ ...item }));
+let iceReadyAt = 0;
+let icePending: Promise<void> | null = null;
+
+function asUrls(value: unknown) {
+  if (typeof value === 'string' && value.trim()) return [value.trim()];
+  if (!Array.isArray(value)) return [];
+  return value.filter((item): item is string => typeof item === 'string' && item.trim().length > 0);
+}
+
+export function sanitizeIceServers(value: unknown): IceServer[] {
+  const list = Array.isArray(value) ? value : value && typeof value === 'object' ? [value] : [];
+  const clean: IceServer[] = [];
+  for (const item of list) {
+    if (!item || typeof item !== 'object') continue;
+    const raw = item as IceServer;
+    const urls = asUrls(raw.urls).filter((url) => /^(stun|stuns|turn|turns):/i.test(url));
+    if (!urls.length) continue;
+    const next: IceServer = { urls: urls.length === 1 ? urls[0] : urls };
+    if (typeof raw.username === 'string' && raw.username) next.username = raw.username;
+    if (typeof raw.credential === 'string' && raw.credential) next.credential = raw.credential;
+    clean.push(next);
+  }
+  return clean;
+}
+
+function iceKey(server: IceServer) {
+  return `${asUrls(server.urls).slice().sort().join('|')}|${server.username || ''}`;
+}
+
+export function mergeIceServers(base: IceServer[], extra: IceServer[]) {
+  const merged: IceServer[] = [];
+  const seen = new Set<string>();
+  for (const item of [...sanitizeIceServers(base), ...sanitizeIceServers(extra)]) {
+    const key = iceKey(item);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    merged.push(item);
+  }
+  return merged;
+}
+
+export function currentIceServers() {
+  return iceServers.map((item) => ({ ...item, urls: Array.isArray(item.urls) ? [...item.urls] : item.urls }));
+}
+
+export function resetIceServers() {
+  iceServers = DEFAULT_ICE_SERVERS.map((item) => ({ ...item }));
+  iceReadyAt = 0;
+  icePending = null;
+}
+
+export async function prepareIce() {
+  if (iceReadyAt && Date.now() - iceReadyAt < 10 * 60 * 1000) return;
+  if (icePending) return icePending;
+  icePending = (async () => {
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 4000);
+    try {
+      const response = await fetch('/api/ice', { credentials: 'include', signal: controller.signal });
+      if (!response.ok) return;
+      const payload = (await response.json()) as { iceServers?: unknown };
+      const next = mergeIceServers(DEFAULT_ICE_SERVERS, sanitizeIceServers(payload.iceServers));
+      if (next.length) {
+        iceServers = next;
+        iceReadyAt = Date.now();
+      }
+    } catch {
+      iceServers = DEFAULT_ICE_SERVERS.map((item) => ({ ...item }));
+    } finally {
+      window.clearTimeout(timer);
+      icePending = null;
+    }
+  })();
+  return icePending;
+}
+
+function peerOptions() {
+  return { config: { iceServers: currentIceServers() } };
+}
 
 export type CameraFacing = 'user' | 'environment';
 
@@ -41,17 +125,26 @@ export async function replaceCameraTrack(stream: MediaStream, facing: CameraFaci
   return fresh;
 }
 
-export async function replacePeerVideo(call: MediaConnection | null, track: MediaStreamTrack) {
-  const sender = call?.peerConnection?.getSenders().find((item) => item.track?.kind === 'video');
-  if (sender) await sender.replaceTrack(track);
+export async function replacePeerVideo(
+  call: MediaConnection | Array<MediaConnection | null> | null,
+  track: MediaStreamTrack,
+) {
+  const calls = Array.isArray(call) ? call : [call];
+  await Promise.all(
+    calls.map(async (item) => {
+      const sender = item?.peerConnection?.getSenders().find((entry) => entry.track?.kind === 'video');
+      if (sender) await sender.replaceTrack(track);
+    }),
+  );
 }
 
 export function stopStream(stream: MediaStream | null) {
   stream?.getTracks().forEach((track) => track.stop());
 }
 
-export function createPeer(id?: string) {
-  return id ? new Peer(id, PEER_OPTIONS) : new Peer(PEER_OPTIONS);
+export async function createPeer(id?: string) {
+  await prepareIce();
+  return id ? new Peer(id, peerOptions()) : new Peer(peerOptions());
 }
 
 export function sleep(ms: number) {

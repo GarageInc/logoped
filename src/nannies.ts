@@ -2,6 +2,8 @@ import { readLocal, writeLocal } from './storage';
 
 export type ChildAge = '0-1' | '1-3' | '3-7' | '7+';
 export type Schedule = 'morning' | 'day' | 'evening' | 'weekend' | 'full';
+export type NannyKind = 'nanny' | 'therapist' | 'both';
+export type CareNeed = 'sit' | 'lesson' | 'both';
 
 export interface Nanny {
   id: string;
@@ -16,10 +18,15 @@ export interface Nanny {
   about: string;
   demo: boolean;
   checked: boolean;
+  kind: NannyKind;
   contact?: string;
 }
 
 export const DEFAULT_CITY = 'Казань';
+
+export const UNSPECIFIED_DISTRICT = 'Не указан';
+
+export const LATER_ABOUT = 'Позже дополню';
 
 export const DISTRICTS = ['Вахитовский', 'Советский', 'Приволжский', 'Ново-Савиновский', 'Кировский', 'Московский'];
 
@@ -42,6 +49,17 @@ export function yearsLabel(years: number) {
   return 'лет';
 }
 
+export function isNannyKind(value: unknown): value is NannyKind {
+  return value === 'nanny' || value === 'therapist' || value === 'both';
+}
+
+export function matchesNeed(kind: NannyKind, need: CareNeed | '') {
+  if (!need) return true;
+  if (need === 'both') return kind === 'both';
+  if (need === 'sit') return kind === 'nanny' || kind === 'both';
+  return kind === 'therapist' || kind === 'both';
+}
+
 export type NannyFilters = {
   query: string;
   city: string;
@@ -49,6 +67,7 @@ export type NannyFilters = {
   age: ChildAge | '';
   schedule: Schedule | '';
   maxRate: string;
+  need: CareNeed | '';
 };
 
 export function filterNannies(nannies: Nanny[], filters: NannyFilters) {
@@ -67,6 +86,7 @@ export function filterNannies(nannies: Nanny[], filters: NannyFilters) {
     if (filters.age && !nanny.ages.includes(filters.age)) return false;
     if (filters.schedule && !nanny.schedule.includes(filters.schedule)) return false;
     if (filters.maxRate && nanny.rate > Number(filters.maxRate)) return false;
+    if (!matchesNeed(nanny.kind || 'nanny', filters.need)) return false;
     return true;
   });
 }
@@ -86,6 +106,18 @@ export const SCHEDULE_LABEL: Record<Schedule, string> = {
   full: 'полный день',
 };
 
+export const KIND_LABEL: Record<NannyKind, string> = {
+  nanny: 'Няня',
+  therapist: 'Логопед',
+  both: 'Няня-логопед',
+};
+
+export const NEED_LABEL: Record<CareNeed, string> = {
+  sit: 'Сидеть с ребёнком',
+  lesson: 'Занятие',
+  both: 'И сидеть, и занятие',
+};
+
 export const demoNannies: Nanny[] = [
   {
     id: 'demo-anna',
@@ -100,6 +132,7 @@ export const demoNannies: Nanny[] = [
     about: 'Забирает из сада, гуляет и кормит. Спокойно сидит с детьми, которые мало говорят.',
     demo: true,
     checked: false,
+    kind: 'nanny',
   },
   {
     id: 'demo-maria',
@@ -114,6 +147,7 @@ export const demoNannies: Nanny[] = [
     about: 'Опыт с малышами до трёх лет. Держит режим сна и кормления.',
     demo: true,
     checked: false,
+    kind: 'nanny',
   },
   {
     id: 'demo-elena',
@@ -128,6 +162,7 @@ export const demoNannies: Nanny[] = [
     about: 'Встречает после школы, помогает с уроками и водит на кружки.',
     demo: true,
     checked: false,
+    kind: 'nanny',
   },
   {
     id: 'demo-olga',
@@ -139,9 +174,10 @@ export const demoNannies: Nanny[] = [
     rate: 420,
     experienceYears: 5,
     duties: ['двое детей', 'еда', 'игры'],
-    about: 'Может сидеть с двумя детьми сразу. Готовит простой обед.',
+    about: 'Может сидеть с двумя детьми сразу и провести простое занятие по речи.',
     demo: true,
     checked: false,
+    kind: 'both',
   },
   {
     id: 'demo-dina',
@@ -156,6 +192,7 @@ export const demoNannies: Nanny[] = [
     about: 'Помогает маме с младенцем утром или вечером, пока мама на работе или на занятии.',
     demo: true,
     checked: false,
+    kind: 'nanny',
   },
 ];
 
@@ -178,13 +215,17 @@ function isPostedNanny(value: unknown): value is Nanny {
   );
 }
 
+function withKind(item: Nanny): Nanny {
+  return { ...item, city: item.city?.trim() || DEFAULT_CITY, kind: isNannyKind(item.kind) ? item.kind : 'nanny' };
+}
+
 export function loadPostedNannies(): Nanny[] {
   try {
     const raw = readLocal('mama-nannies');
     if (!raw) return [];
     const parsed = JSON.parse(raw) as unknown;
     return Array.isArray(parsed)
-      ? parsed.filter(isPostedNanny).map((item) => ({ ...item, city: item.city?.trim() || DEFAULT_CITY }))
+      ? parsed.filter(isPostedNanny).map((item) => withKind(item))
       : [];
   } catch {
     return [];

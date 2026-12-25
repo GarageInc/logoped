@@ -2,7 +2,7 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { COMPACT_QUERY } from './compact';
-import { FakePeer } from './test/fakePeer';
+import { FakeMediaConnection, FakePeer } from './test/fakePeer';
 import { mockCamera, mockCameraDenied } from './test/media';
 
 const desktopMatchMedia = window.matchMedia;
@@ -24,6 +24,7 @@ const { CallPanel } = await import('./Call');
 
 beforeEach(() => {
   mockCamera();
+  FakePeer.instances = [];
   window.history.replaceState({}, '', '/');
   sessionStorage.clear();
 });
@@ -36,7 +37,7 @@ afterEach(() => {
 });
 
 async function fillName(user: ReturnType<typeof userEvent.setup>, name = 'Мама') {
-  await user.type(screen.getByLabelText('Имя на занятии'), name);
+  await user.type(screen.getByLabelText('Как вас зовут'), name);
 }
 
 async function previewCamera(user: ReturnType<typeof userEvent.setup>) {
@@ -63,6 +64,7 @@ describe('созвон', () => {
   it('чужой код комнаты не принимает', async () => {
     const user = userEvent.setup();
     render(<CallPanel />);
+    await user.click(screen.getByLabelText('У меня есть код комнаты'));
     await fillName(user);
     await user.type(screen.getByLabelText('Код комнаты'), 'not-a-room');
     await user.click(screen.getByRole('button', { name: 'Проверить камеру' }));
@@ -73,7 +75,16 @@ describe('созвон', () => {
     window.history.replaceState({}, '', '/?room=MamaKabinet-abc12');
     render(<CallPanel invite />);
     expect(screen.getByRole('heading', { name: 'Вас ждут на занятии' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Как вас зовут')).toBeInTheDocument();
     expect(screen.queryByLabelText('Я логопед')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Код комнаты')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Создать комнату' })).not.toBeInTheDocument();
+  });
+
+  it('из кабинета созвон сначала просит только имя', () => {
+    render(<CallPanel />);
+    expect(screen.getByLabelText('Как вас зовут')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Создать комнату' })).toBeInTheDocument();
     expect(screen.queryByLabelText('Код комнаты')).not.toBeInTheDocument();
   });
 
@@ -162,5 +173,66 @@ describe('созвон', () => {
     expect(screen.getByLabelText('Чат занятия')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Закрыть чат' }));
     expect(screen.queryByLabelText('Чат занятия')).not.toBeInTheDocument();
+  });
+
+  it('логопед держит двух учеников на одном занятии', async () => {
+    const user = userEvent.setup();
+    render(<CallPanel />);
+    await user.click(screen.getByLabelText('Я логопед'));
+    await fillName(user, 'Логопед');
+    await user.click(screen.getByRole('button', { name: 'Создать комнату' }));
+    await previewCamera(user);
+    await user.click(screen.getByRole('button', { name: 'Войти' }));
+    expect(await screen.findByText('Ждём ученика')).toBeInTheDocument();
+    const host = FakePeer.instances.find((peer) => peer.id.startsWith('MamaKabinet-'));
+    expect(host).toBeTruthy();
+    const first = new FakeMediaConnection('guest-one');
+    const second = new FakeMediaConnection('guest-two');
+    host?.emit('call', first);
+    first.emit('stream', { id: 'stream-one' });
+    expect(await screen.findByText('Собеседник на связи.')).toBeInTheDocument();
+    host?.emit('call', second);
+    second.emit('stream', { id: 'stream-two' });
+    expect(await screen.findByText('На занятии 3 человека.')).toBeInTheDocument();
+    expect(document.querySelectorAll('.video-grid figure')).toHaveLength(3);
+  });
+
+  it('если поток уже пришёл, плитка всё равно показывает собеседника', async () => {
+    const user = userEvent.setup();
+    render(<CallPanel />);
+    await user.click(screen.getByLabelText('Я логопед'));
+    await fillName(user, 'Логопед');
+    await user.click(screen.getByRole('button', { name: 'Создать комнату' }));
+    await previewCamera(user);
+    await user.click(screen.getByRole('button', { name: 'Войти' }));
+    expect(await screen.findByText('Ждём ученика')).toBeInTheDocument();
+    const host = FakePeer.instances.find((peer) => peer.id.startsWith('MamaKabinet-'));
+    const incoming = new FakeMediaConnection('guest-late');
+    incoming.remoteStream = { id: 'already-there' };
+    host?.emit('call', incoming);
+    expect(await screen.findByText('Собеседник на связи.')).toBeInTheDocument();
+  });
+
+  it('ученик с меньшим id звонит второму ученику', async () => {
+    window.history.replaceState({}, '', '/?room=MamaKabinet-abc12');
+    const user = userEvent.setup();
+    render(<CallPanel invite />);
+    await fillName(user);
+    await previewCamera(user);
+    await user.click(screen.getByRole('button', { name: 'Войти' }));
+    expect(await screen.findByText(/Звоним логопеду|Ждём логопеда/)).toBeInTheDocument();
+    const guest = FakePeer.instances.find((peer) => peer.id.startsWith('guest-'));
+    expect(guest).toBeTruthy();
+    const hostConn = guest?.connections['MamaKabinet-abc12']?.[0];
+    hostConn?.emit('open');
+    hostConn?.emit('data', {
+      kind: 'roster',
+      peers: [
+        { id: guest!.id, name: 'Мама' },
+        { id: 'MamaKabinet-abc12', name: 'Логопед' },
+        { id: 'zzz-guest', name: 'Папа' },
+      ],
+    });
+    expect(guest?.calls).toContain('zzz-guest');
   });
 });

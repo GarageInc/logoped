@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { track } from './analytics';
 import { backendConfigured } from './backend';
-import { CallLobby, CallStage, ZoomFallback, type CallRole } from './CallViews';
+import { CallLobby, CallStage, ZoomFallback, type CallRole, type RemoteTile } from './CallViews';
 import {
   CHAT_REACTIONS,
   appendDraftEmoji,
@@ -17,8 +17,16 @@ import {
   reactionText,
   saveMessages,
   type ChatMessage,
-  type ChatPacket,
 } from './chatStore';
+import { isHelloPacket, type CallPacket } from './callPackets';
+import {
+  canAcceptLessonGuest,
+  isFullPacket,
+  isRosterPacket,
+  lessonLiveStatus,
+  shouldCallPeer,
+  type LessonRosterPeer,
+} from './lessonMesh';
 import { clinic } from './config';
 import { copyText } from './clipboard';
 import { inviteLink, isZoomUrl, makeRoomCode, roomFromLocation } from './jitsi';
@@ -48,15 +56,6 @@ import { isLessonRoom, isStoredChatRoom } from './rooms';
 import { rememberHistory } from './profileStore';
 import { readLocal, readSession, writeLocal, writeSession } from './storage';
 
-type HelloPacket = { kind: 'hello'; name: string };
-type CallPacket = ChatPacket | HelloPacket;
-
-function isHelloPacket(value: unknown): value is HelloPacket {
-  if (!value || typeof value !== 'object') return false;
-  const packet = value as HelloPacket;
-  return packet.kind === 'hello' && typeof packet.name === 'string' && packet.name.trim().length > 0 && packet.name.length <= 40;
-}
-
 export function CallPanel({
   invite = false,
   onCallState,
@@ -71,10 +70,12 @@ export function CallPanel({
   const storedRoom = readSession('logoped-call-room');
   const restoredRole =
     invited && storedRoom === invited && (storedRole === 'therapist' || storedRole === 'patient') ? storedRole : null;
-  const [role, setRole] = useState<CallRole>(invite && restoredRole !== 'therapist' ? 'patient' : (restoredRole ?? 'patient'));
+  const [role, setRole] = useState<CallRole>(
+    invite && restoredRole !== 'therapist' ? 'patient' : (restoredRole ?? (invite ? 'patient' : 'therapist')),
+  );
   const [name, setName] = useState(() => readLocal('logoped-name') ?? '');
   const [room, setRoom] = useState(invited);
-  const [status, setStatus] = useState(invite ? 'Напишите имя и проверьте камеру.' : '');
+  const [status, setStatus] = useState('');
   const [preview, setPreview] = useState(false);
   const [facing, setFacing] = useState<CameraFacing>('user');
   const [chatOpen, setChatOpen] = useState(() => !isCompactViewport());
@@ -83,20 +84,24 @@ export function CallPanel({
   const [zoomLink, setZoomLink] = useState(clinic.zoomUrl);
   const [showFallback, setShowFallback] = useState(false);
   const [localStream, setLocalStream] = useState<MediaStream | null>(null);
-  const [remoteStream, setRemoteStream] = useState<MediaStream | null>(null);
+  const [remotes, setRemotes] = useState<RemoteTile[]>([]);
   const [micOn, setMicOn] = useState(true);
   const [camOn, setCamOn] = useState(true);
-  const [remoteName, setRemoteName] = useState('Собеседник');
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [draft, setDraft] = useState('');
   const [floatReact, setFloatReact] = useState('');
 
   const localVideo = useRef<HTMLVideoElement>(null);
-  const remoteVideo = useRef<HTMLVideoElement>(null);
   const logRef = useRef<HTMLDivElement>(null);
   const peerRef = useRef<Peer | null>(null);
-  const callRef = useRef<MediaConnection | null>(null);
-  const connRef = useRef<DataConnection | null>(null);
+  const callsRef = useRef(new Map<string, MediaConnection>());
+  const connsRef = useRef(new Map<string, DataConnection>());
+  const remotesRef = useRef<RemoteTile[]>([]);
+  const namesRef = useRef(new Map<string, string>());
+  const rosterRef = useRef<LessonRosterPeer[]>([]);
+  const iceStopsRef = useRef(new Map<string, () => void>());
+  const iceTimersRef = useRef(new Map<string, number>());
+  const meshRetryRef = useRef(0);
   const localRef = useRef<MediaStream | null>(null);
   const retryRef = useRef(0);
   const dataRetryRef = useRef(0);
@@ -118,9 +123,10 @@ export function CallPanel({
   const startingRef = useRef(false);
   const recreatingRef = useRef(false);
   const aliveRef = useRef(true);
-  const remotePeerRef = useRef('');
+  const fullRef = useRef(false);
   const senderKeyRef = useRef(chatSender());
   const boundDataRef = useRef(new WeakSet<DataConnection>());
+  const boundCallsRef = useRef(new WeakSet<MediaConnection>());
   const shared = backendConfigured();
 
   roleRef.current = role;
@@ -137,8 +143,8 @@ export function CallPanel({
   }, [localStream, inCall, preview]);
 
   useEffect(() => {
-    attachStream(remoteVideo.current, remoteStream);
-  }, [remoteStream, inCall]);
+    remotesRef.current = remotes;
+  }, [remotes]);
 
   useEffect(() => {
     logRef.current?.scrollTo({ top: logRef.current.scrollHeight });
@@ -168,49 +174,197 @@ export function CallPanel({
     reactTimerRef.current = window.setTimeout(() => setFloatReact(''), 1800);
   };
 
-  const stopWatch = () => {
+  const stopWatch = (peerId?: string) => {
+    if (peerId) {
+      window.clearTimeout(iceTimersRef.current.get(peerId));
+      iceTimersRef.current.delete(peerId);
+      iceStopsRef.current.get(peerId)?.();
+      iceStopsRef.current.delete(peerId);
+      return;
+    }
     window.clearTimeout(iceTimerRef.current);
     unwatchIceRef.current?.();
     unwatchIceRef.current = null;
+    for (const stop of iceStopsRef.current.values()) stop();
+    iceStopsRef.current.clear();
+    for (const timer of iceTimersRef.current.values()) window.clearTimeout(timer);
+    iceTimersRef.current.clear();
   };
 
-  const sendPacket = (packet: CallPacket) => {
-    if (connRef.current?.open) connRef.current.send(packet);
+  const sendPacket = (packet: CallPacket, exceptPeer?: string) => {
+    for (const [peerId, conn] of connsRef.current) {
+      if (exceptPeer && peerId === exceptPeer) continue;
+      if (conn.open) conn.send(packet);
+    }
+  };
+
+  const hostId = () => roomRef.current.trim();
+
+  const selfId = () => peerRef.current?.id || '';
+
+  const publishRemotes = () => {
+    setRemotes(remotesRef.current.map((item) => ({ ...item })));
+  };
+
+  const upsertRemote = (id: string, patch: Partial<RemoteTile>) => {
+    const current = remotesRef.current;
+    const index = current.findIndex((item) => item.id === id);
+    const next: RemoteTile = {
+      id,
+      name: patch.name ?? current[index]?.name ?? namesRef.current.get(id) ?? 'Собеседник',
+      stream: patch.stream === undefined ? (current[index]?.stream ?? null) : patch.stream,
+    };
+    remotesRef.current = index >= 0 ? current.map((item, at) => (at === index ? next : item)) : [...current, next];
+    publishRemotes();
+  };
+
+  const removeRemote = (id: string) => {
+    remotesRef.current = remotesRef.current.filter((item) => item.id !== id);
+    namesRef.current.delete(id);
+    publishRemotes();
+  };
+
+  const rosterNow = (): LessonRosterPeer[] => {
+    const me = { id: selfId(), name: nameRef.current.trim() || 'Гость' };
+    const others = remotesRef.current.map((item) => ({
+      id: item.id,
+      name: item.name.trim() || namesRef.current.get(item.id) || 'Собеседник',
+    }));
+    return [me, ...others.filter((item) => item.id !== me.id)];
+  };
+
+  const sendRoster = () => {
+    if (roleRef.current !== 'therapist') return;
+    const peers = rosterNow();
+    rosterRef.current = peers;
+    sendPacket({ kind: 'roster', peers });
+  };
+
+  const refreshLiveStatus = () => {
+    const count = remotesRef.current.filter((item) => item.stream).length;
+    connectedRef.current = count > 0;
+    if (count > 0) {
+      hadMediaRef.current = true;
+      setShowFallback(false);
+    }
+    setStatus(lessonLiveStatus(count, roleRef.current === 'therapist' ? 'Ждём ученика' : 'Ждём логопеда'));
+  };
+
+  const relayPacket = (fromPeer: string, packet: CallPacket) => {
+    if (roleRef.current !== 'therapist') return;
+    if (packet.kind === 'hello' || packet.kind === 'roster' || packet.kind === 'full') return;
+    sendPacket(packet, fromPeer);
+  };
+
+  const hasRemoteStream = (peerId: string) => remotesRef.current.some((item) => item.id === peerId && item.stream);
+
+  const takeRemoteStream = (call: MediaConnection) => {
+    const remote = call.remoteStream;
+    if (!remote || !inCallRef.current) return false;
+    if (callsRef.current.get(call.peer) !== call) return false;
+    if (hasRemoteStream(call.peer) && remotesRef.current.some((item) => item.id === call.peer && item.stream === remote)) {
+      return true;
+    }
+    const recovered = droppedRef.current && remotesRef.current.every((item) => !item.stream || item.id === call.peer);
+    hadMediaRef.current = true;
+    droppedRef.current = false;
+    dialingRef.current = false;
+    window.clearTimeout(retryRef.current);
+    window.clearTimeout(watchTimerRef.current);
+    upsertRemote(call.peer, { stream: remote, name: namesRef.current.get(call.peer) });
+    refreshLiveStatus();
+    if (recovered) track('call_reconnect');
+    sendPacket({ kind: 'hello', name: nameRef.current.trim() || 'Гость' });
+    sendRoster();
+    return true;
+  };
+
+  const meshCall = (otherId: string) => {
+    const peer = peerRef.current;
+    const stream = localRef.current;
+    if (!peer || !stream || !inCallRef.current || !otherId) return;
+    if (!shouldCallPeer(selfId(), otherId, hostId())) return;
+    if (hasRemoteStream(otherId)) return;
+    const pending = callsRef.current.get(otherId);
+    if (pending) {
+      takeRemoteStream(pending);
+      return;
+    }
+    const call = peer.call(otherId, stream);
+    bindCall(call);
+  };
+
+  const retryMissingMesh = () => {
+    window.clearTimeout(meshRetryRef.current);
+    meshRetryRef.current = window.setTimeout(() => {
+      if (!inCallRef.current) return;
+      for (const item of rosterRef.current) {
+        if (item.id === selfId() || item.id === hostId()) continue;
+        const pending = callsRef.current.get(item.id);
+        if (pending && takeRemoteStream(pending)) continue;
+        if (hasRemoteStream(item.id)) continue;
+        if (!shouldCallPeer(selfId(), item.id, hostId())) continue;
+        if (pending) continue;
+        meshCall(item.id);
+      }
+    }, 2500);
+  };
+
+  const meshFromRoster = (peers: LessonRosterPeer[]) => {
+    rosterRef.current = peers;
+    for (const item of peers) {
+      if (item.id === selfId()) continue;
+      namesRef.current.set(item.id, item.name);
+      if (remotesRef.current.some((remote) => remote.id === item.id)) {
+        upsertRemote(item.id, { name: item.name });
+      }
+      meshCall(item.id);
+    }
+    retryMissingMesh();
   };
 
   const bindData = (conn: DataConnection) => {
-    const prev = connRef.current;
-    if (prev && prev !== conn && prev.open) {
-      prev.close();
-    }
+    const peerId = conn.peer;
+    const prev = connsRef.current.get(peerId);
+    if (prev && prev !== conn && prev.open) prev.close();
     if (boundDataRef.current.has(conn)) {
-      connRef.current = conn;
+      connsRef.current.set(peerId, conn);
       return;
     }
-    if (prev && prev !== conn) {
-      connRef.current = null;
-      prev.close();
-    }
     boundDataRef.current.add(conn);
-    connRef.current = conn;
+    connsRef.current.set(peerId, conn);
     dataDialingRef.current = true;
     conn.on('open', () => {
-      if (connRef.current !== conn) return;
+      if (connsRef.current.get(peerId) !== conn) return;
       dataDialingRef.current = false;
       window.clearTimeout(dataRetryRef.current);
       const roomName = roomRef.current.trim();
-      sendPacket({ kind: 'hello', name: nameRef.current.trim() || 'Гость' });
-      sendPacket({ kind: 'sync', messages: loadMessages(roomName).map(publicMessage) });
+      conn.send({ kind: 'hello', name: nameRef.current.trim() || 'Гость' });
+      conn.send({ kind: 'sync', messages: loadMessages(roomName).map(publicMessage) });
+      if (roleRef.current === 'therapist') sendRoster();
     });
     conn.on('data', (raw) => {
       const packet = raw as CallPacket;
       if (!packet || typeof packet !== 'object') return;
+      if (isFullPacket(packet)) {
+        fullRef.current = true;
+        setShowFallback(true);
+        setStatus('На занятии уже 6 человек. Подождите или напишите в поддержку.');
+        return;
+      }
+      if (isRosterPacket(packet)) {
+        meshFromRoster(packet.peers);
+        return;
+      }
       if (isHelloPacket(packet)) {
-        setRemoteName(packet.name.trim());
+        namesRef.current.set(peerId, packet.name.trim());
+        upsertRemote(peerId, { name: packet.name.trim() });
+        sendRoster();
         return;
       }
       if (packet.kind === 'react' && isReactionEmoji(packet.emoji)) {
         showReaction(packet.emoji);
+        relayPacket(peerId, packet);
         return;
       }
       if (packet.kind === 'sync' && Array.isArray(packet.messages)) {
@@ -219,25 +373,30 @@ export function CallPanel({
           saveMessages(roomRef.current.trim(), next);
           return next;
         });
+        relayPacket(peerId, packet);
         return;
       }
       if (packet.kind === 'msg' && isChatMessage(packet.message)) {
-        if (packet.message.name.trim()) setRemoteName((current) => (current === 'Собеседник' ? packet.message.name : current));
+        if (packet.message.name.trim() && !namesRef.current.has(peerId)) {
+          namesRef.current.set(peerId, packet.message.name);
+          upsertRemote(peerId, { name: packet.message.name });
+        }
         setMessages((current) => {
           const next = mergeMessages(current, [publicMessage(packet.message)]);
           saveMessages(roomRef.current.trim(), next);
           return next;
         });
+        relayPacket(peerId, packet);
       }
     });
     conn.on('close', () => {
-      if (connRef.current !== conn) return;
-      connRef.current = null;
+      if (connsRef.current.get(peerId) !== conn) return;
+      connsRef.current.delete(peerId);
       dataDialingRef.current = false;
-      if (!inCallRef.current || roleRef.current !== 'patient') return;
+      if (!inCallRef.current || roleRef.current !== 'patient' || peerId !== hostId()) return;
       window.clearTimeout(dataRetryRef.current);
       dataRetryRef.current = window.setTimeout(() => {
-        if (!connRef.current?.open) connectData(roomRef.current.trim());
+        if (!connsRef.current.get(hostId())?.open) connectData(roomRef.current.trim());
       }, 1200);
     });
   };
@@ -245,20 +404,20 @@ export function CallPanel({
   const connectData = (roomName: string) => {
     const peer = peerRef.current;
     if (!peer || !inCallRef.current || roleRef.current !== 'patient' || !roomName) return;
-    if (connRef.current?.open) return;
+    if (connsRef.current.get(roomName)?.open) return;
     const existing = existingDataConnection(peer, roomName);
     if (existing) {
       bindData(existing);
       return;
     }
     window.clearTimeout(dataRetryRef.current);
-    if (dataDialingRef.current && connRef.current && !connRef.current.open) {
+    const pending = connsRef.current.get(roomName);
+    if (dataDialingRef.current && pending && !pending.open) {
       dataRetryRef.current = window.setTimeout(() => {
-        if (connRef.current?.open) return;
+        if (connsRef.current.get(roomName)?.open) return;
         dataDialingRef.current = false;
-        const prev = connRef.current;
-        connRef.current = null;
-        prev?.close();
+        connsRef.current.delete(roomName);
+        pending.close();
         connectData(roomName);
       }, 8000);
       return;
@@ -267,90 +426,102 @@ export function CallPanel({
     const conn = peer.connect(roomName, { reliable: true });
     bindData(conn);
     dataRetryRef.current = window.setTimeout(() => {
-      if (!connRef.current?.open) connectData(roomName);
+      if (!connsRef.current.get(roomName)?.open) connectData(roomName);
     }, 8000);
   };
 
-  const handleMediaDrop = () => {
+  const handleMediaDrop = (peerId: string) => {
     if (!inCallRef.current || !aliveRef.current || !localRef.current) return;
-    if (hadMediaRef.current) {
+    const hadThis = remotesRef.current.some((item) => item.id === peerId && item.stream);
+    removeRemote(peerId);
+    const stillLive = remotesRef.current.some((item) => item.stream);
+    if (hadThis && !stillLive) {
       droppedRef.current = true;
       connectedRef.current = false;
       dialingRef.current = false;
-      setRemoteStream(null);
       setStatus('Связь восстанавливается');
-    } else {
+    } else if (!stillLive) {
       connectedRef.current = false;
       dialingRef.current = false;
+    } else {
+      refreshLiveStatus();
     }
     window.clearTimeout(retryRef.current);
     retryRef.current = window.setTimeout(() => {
-      if (!inCallRef.current || connectedRef.current) return;
-      recoverMedia();
+      if (!inCallRef.current) return;
+      if (peerId === hostId() || roleRef.current === 'therapist') recoverMedia();
+      else meshFromRoster(rosterRef.current);
     }, 1200);
   };
 
   const bindCall = (call: MediaConnection) => {
-    const prev = callRef.current;
+    const peerId = call.peer;
+    const prev = callsRef.current.get(peerId);
+    callsRef.current.set(peerId, call);
     if (prev && prev !== call) {
-      callRef.current = null;
+      stopWatch(peerId);
       prev.close();
     }
-    callRef.current = call;
-    if (call.peer) remotePeerRef.current = call.peer;
+    upsertRemote(peerId, { name: namesRef.current.get(peerId) });
     dialingRef.current = true;
-    stopWatch();
-    unwatchIceRef.current = watchIce(call, () => {
-      if (callRef.current !== call || !inCallRef.current) return;
-      window.clearTimeout(iceTimerRef.current);
-      iceTimerRef.current = window.setTimeout(() => {
-        if (callRef.current !== call || !inCallRef.current) return;
-        const ice = call.peerConnection?.iceConnectionState;
-        const conn = call.peerConnection?.connectionState;
-        if (ice === 'connected' || ice === 'completed' || conn === 'connected') return;
-        call.close();
-        handleMediaDrop();
-      }, 1600);
-    });
-    call.on('stream', (stream) => {
-      if (callRef.current !== call) return;
-      const recovered = droppedRef.current;
-      connectedRef.current = true;
-      hadMediaRef.current = true;
-      droppedRef.current = false;
-      dialingRef.current = false;
-      window.clearTimeout(retryRef.current);
-      window.clearTimeout(watchTimerRef.current);
-      setRemoteStream(stream);
-      setShowFallback(false);
-      setStatus('Собеседник на связи.');
-      if (recovered) track('call_reconnect');
-      sendPacket({ kind: 'hello', name: nameRef.current.trim() || 'Гость' });
-    });
-    call.on('close', () => {
-      if (callRef.current !== call) return;
-      stopWatch();
-      handleMediaDrop();
-    });
-    call.on('error', () => {
-      if (callRef.current !== call) return;
-      handleMediaDrop();
-    });
+    if (!boundCallsRef.current.has(call)) {
+      boundCallsRef.current.add(call);
+      stopWatch(peerId);
+      iceStopsRef.current.set(
+        peerId,
+        watchIce(call, () => {
+          if (callsRef.current.get(peerId) !== call || !inCallRef.current) return;
+          window.clearTimeout(iceTimersRef.current.get(peerId));
+          iceTimersRef.current.set(
+            peerId,
+            window.setTimeout(() => {
+              if (callsRef.current.get(peerId) !== call || !inCallRef.current) return;
+              const ice = call.peerConnection?.iceConnectionState;
+              const conn = call.peerConnection?.connectionState;
+              if (ice === 'connected' || ice === 'completed' || conn === 'connected') return;
+              call.close();
+              handleMediaDrop(peerId);
+            }, 1600),
+          );
+        }),
+      );
+      call.on('stream', (stream) => {
+        if (callsRef.current.get(peerId) !== call) return;
+        takeRemoteStream(call);
+        if (!hasRemoteStream(peerId) && stream) {
+          upsertRemote(peerId, { stream, name: namesRef.current.get(peerId) });
+          refreshLiveStatus();
+        }
+      });
+      call.on('close', () => {
+        if (callsRef.current.get(peerId) !== call) return;
+        callsRef.current.delete(peerId);
+        stopWatch(peerId);
+        removeRemote(peerId);
+        handleMediaDrop(peerId);
+      });
+      call.on('error', () => {
+        if (callsRef.current.get(peerId) !== call) return;
+        handleMediaDrop(peerId);
+      });
+    }
+    takeRemoteStream(call);
   };
 
   const dialPatient = (roomName: string) => {
     const peer = peerRef.current;
     const stream = localRef.current;
-    if (!peer || !stream || connectedRef.current || !inCallRef.current) return;
+    if (!peer || !stream || !inCallRef.current || fullRef.current) return;
+    if (callsRef.current.get(roomName) && remotesRef.current.some((item) => item.id === roomName && item.stream)) return;
     window.clearTimeout(retryRef.current);
-    if (dialingRef.current && callRef.current) {
+    const pending = callsRef.current.get(roomName);
+    if (dialingRef.current && pending) {
       retryRef.current = window.setTimeout(() => {
-        if (connectedRef.current) return;
+        if (remotesRef.current.some((item) => item.id === roomName && item.stream)) return;
         dialingRef.current = false;
-        const prev = callRef.current;
-        callRef.current = null;
-        stopWatch();
-        prev?.close();
+        callsRef.current.delete(roomName);
+        stopWatch(roomName);
+        pending.close();
         dialPatient(roomName);
       }, 8000);
       return;
@@ -361,20 +532,22 @@ export function CallPanel({
     if (!hadMediaRef.current) setStatus('Звоним логопеду...');
     else setStatus('Связь восстанавливается');
     retryRef.current = window.setTimeout(() => {
-      if (!connectedRef.current) dialPatient(roomName);
+      if (!remotesRef.current.some((item) => item.id === roomName && item.stream)) dialPatient(roomName);
     }, 8000);
   };
 
   const recoverMedia = () => {
-    if (!inCallRef.current || connectedRef.current || !localRef.current) return;
+    if (!inCallRef.current || !localRef.current) return;
     const roomName = roomRef.current.trim();
     if (roleRef.current === 'patient') {
-      dialPatient(roomName);
-      connectData(roomName);
+      if (!remotesRef.current.some((item) => item.id === roomName && item.stream)) {
+        dialPatient(roomName);
+        connectData(roomName);
+      }
+      meshFromRoster(rosterRef.current);
       return;
     }
-    if (!hadMediaRef.current) setStatus('Ждём ученика');
-    else setStatus('Связь восстанавливается');
+    refreshLiveStatus();
   };
 
   const occupyHost = async (roomName: string) => {
@@ -383,7 +556,7 @@ export function CallPanel({
     let lastError: unknown;
     while (aliveRef.current && inCallRef.current && Date.now() - started < 20000) {
       attempt += 1;
-      const peer = createPeer(roomName);
+      const peer = await createPeer(roomName);
       try {
         await waitForPeer(peer);
         return peer;
@@ -405,16 +578,39 @@ export function CallPanel({
         incoming.close();
         return;
       }
-      const prev = callRef.current;
-      callRef.current = null;
-      stopWatch();
-      prev?.close();
-      incoming.answer(stream);
+      if (roleRef.current === 'therapist' && !callsRef.current.has(incoming.peer) && !canAcceptLessonGuest(callsRef.current.size)) {
+        const data = connsRef.current.get(incoming.peer);
+        if (data?.open) data.send({ kind: 'full' });
+        incoming.close();
+        return;
+      }
+      const pending = callsRef.current.get(incoming.peer);
+      if (pending && pending !== incoming) {
+        if (pending.remoteStream || hasRemoteStream(incoming.peer)) {
+          takeRemoteStream(pending);
+          incoming.close();
+          return;
+        }
+        if (shouldCallPeer(selfId(), incoming.peer, hostId())) {
+          incoming.close();
+          return;
+        }
+      }
       bindCall(incoming);
+      incoming.answer(stream);
     });
     peer.on('connection', (conn) => {
       if (!inCallRef.current || peerRef.current !== peer) {
         conn.close();
+        return;
+      }
+      if (roleRef.current === 'therapist' && !connsRef.current.has(conn.peer) && !canAcceptLessonGuest(connsRef.current.size)) {
+        const refuse = () => {
+          conn.send({ kind: 'full' });
+          conn.close();
+        };
+        if (conn.open) refuse();
+        else conn.on('open', refuse);
         return;
       }
       bindData(conn);
@@ -458,20 +654,19 @@ export function CallPanel({
       const old = peerRef.current;
       unregisterLessonPeer(old);
       peerRef.current = null;
-      const prevConn = connRef.current;
-      connRef.current = null;
-      prevConn?.close();
-      const prevCall = callRef.current;
-      callRef.current = null;
+      for (const conn of connsRef.current.values()) conn.close();
+      connsRef.current.clear();
+      for (const call of callsRef.current.values()) call.close();
+      callsRef.current.clear();
       stopWatch();
-      prevCall?.close();
       old?.destroy();
       connectedRef.current = false;
       dialingRef.current = false;
       dataDialingRef.current = false;
+      remotesRef.current = [];
+      setRemotes([]);
       if (hadMediaRef.current) {
         droppedRef.current = true;
-        setRemoteStream(null);
       }
 
       const roomName = roomRef.current.trim();
@@ -487,12 +682,13 @@ export function CallPanel({
         if (!connectedRef.current) {
           setStatus(hadMediaRef.current ? 'Связь восстанавливается' : 'Ждём ученика');
         }
+        sendRoster();
         window.clearTimeout(retryRef.current);
         retryRef.current = window.setTimeout(() => recoverMedia(), 800);
         return;
       }
 
-      const peer = createPeer();
+      const peer = await createPeer();
       peerRef.current = peer;
       bindPeer(peer);
       await waitForPeer(peer);
@@ -503,6 +699,7 @@ export function CallPanel({
       registerLessonPeer({ room: roomName, peer, role: 'guest' });
       connectData(roomName);
       dialPatient(roomName);
+      meshFromRoster(rosterRef.current);
     } catch {
       setShowFallback(true);
       setStatus('Связь не восстановилась. Можно открыть Zoom или написать в поддержку.');
@@ -514,6 +711,7 @@ export function CallPanel({
   const releaseCall = (endedText: string, updateUi = true) => {
     window.clearTimeout(retryRef.current);
     window.clearTimeout(dataRetryRef.current);
+    window.clearTimeout(meshRetryRef.current);
     window.clearTimeout(signalTimerRef.current);
     window.clearTimeout(iceTimerRef.current);
     window.clearTimeout(watchTimerRef.current);
@@ -524,12 +722,10 @@ export function CallPanel({
     startingRef.current = false;
     recreatingRef.current = false;
     const hadMedia = hadMediaRef.current;
-    const prevCall = callRef.current;
-    callRef.current = null;
-    prevCall?.close();
-    const prevConn = connRef.current;
-    connRef.current = null;
-    prevConn?.close();
+    for (const call of callsRef.current.values()) call.close();
+    callsRef.current.clear();
+    for (const conn of connsRef.current.values()) conn.close();
+    connsRef.current.clear();
     const peer = peerRef.current;
     peerRef.current = null;
     unregisterLessonPeer(peer);
@@ -537,13 +733,16 @@ export function CallPanel({
     stopStream(localRef.current);
     localRef.current = null;
     setLocalStream(null);
-    setRemoteStream(null);
+    remotesRef.current = [];
+    setRemotes([]);
+    namesRef.current.clear();
+    rosterRef.current = [];
+    fullRef.current = false;
     connectedRef.current = false;
     hadMediaRef.current = false;
     droppedRef.current = false;
     dialingRef.current = false;
     dataDialingRef.current = false;
-    remotePeerRef.current = '';
     if (updateUi) {
       setInCall(false);
       setPreview(false);
@@ -551,7 +750,6 @@ export function CallPanel({
       setPracticeOpen(false);
       setMicOn(true);
       setCamOn(true);
-      setRemoteName('Собеседник');
       setFloatReact('');
       setStatus(endedText);
     }
@@ -620,7 +818,7 @@ export function CallPanel({
     const nextFacing: CameraFacing = facing === 'user' ? 'environment' : 'user';
     try {
       const track = await replaceCameraTrack(stream, nextFacing);
-      if (inCallRef.current) await replacePeerVideo(callRef.current, track);
+      if (inCallRef.current) await replacePeerVideo([...callsRef.current.values()], track);
       setFacing(nextFacing);
       setLocalStream(stream);
       attachStream(localVideo.current, stream);
@@ -709,7 +907,7 @@ export function CallPanel({
         return;
       }
 
-      const peer = createPeer();
+      const peer = await createPeer();
       peerRef.current = peer;
       bindPeer(peer);
       await waitForPeer(peer);
@@ -729,12 +927,10 @@ export function CallPanel({
       window.clearTimeout(retryRef.current);
       window.clearTimeout(watchTimerRef.current);
       window.clearInterval(pollRef.current);
-      const prevCall = callRef.current;
-      callRef.current = null;
-      prevCall?.close();
-      const prevConn = connRef.current;
-      connRef.current = null;
-      prevConn?.close();
+      for (const call of callsRef.current.values()) call.close();
+      callsRef.current.clear();
+      for (const conn of connsRef.current.values()) conn.close();
+      connsRef.current.clear();
       const peer = peerRef.current;
       peerRef.current = null;
       unregisterLessonPeer(peer);
@@ -742,7 +938,8 @@ export function CallPanel({
       stopStream(localRef.current);
       localRef.current = null;
       setLocalStream(null);
-      setRemoteStream(null);
+      remotesRef.current = [];
+      setRemotes([]);
       setInCall(false);
       if (isCameraError(error)) {
         track('camera_fail');
@@ -769,7 +966,7 @@ export function CallPanel({
     const url = new URL(window.location.href);
     url.searchParams.set('room', next);
     window.history.replaceState(null, '', url);
-    setStatus('Комната создана. Скопируйте ссылку и отправьте ученику.');
+    setStatus('Комната создана. Скопируйте ссылку и отправьте ученикам.');
   };
 
   const copyInvite = async () => {
@@ -885,7 +1082,7 @@ export function CallPanel({
           <CallStage
             shared={shared}
             name={name}
-            remoteName={remoteName}
+            remotes={remotes}
             status={status}
             messages={messages}
             draft={draft}
@@ -894,7 +1091,6 @@ export function CallPanel({
             camOn={camOn}
             chatOpen={chatOpen}
             practiceOpen={practiceOpen}
-            remoteVideo={remoteVideo}
             localVideo={localVideo}
             logRef={logRef}
             onDraft={setDraft}

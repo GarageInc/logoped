@@ -1,27 +1,10 @@
-import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { apiRpc, backendConfigured } from './api';
 import { randomHex } from './ids';
-import { DEFAULT_CITY, type ChildAge, type Nanny, type Schedule } from './nannies';
+import { DEFAULT_CITY, isNannyKind, type CareNeed, type ChildAge, type Nanny, type Schedule } from './nannies';
 import { isStaffRole, type StaffMember } from './staff';
 import { readLocal, writeLocal } from './storage';
 
-const url = import.meta.env.VITE_SUPABASE_URL?.trim() ?? '';
-const key = import.meta.env.VITE_SUPABASE_ANON_KEY?.trim() ?? '';
-
-let client: SupabaseClient | null = null;
-
-export function backendConfigured() {
-  return Boolean(url && key);
-}
-
-function getClient() {
-  if (!backendConfigured()) return null;
-  if (!client) {
-    client = createClient(url, key, {
-      auth: { persistSession: false, autoRefreshToken: false },
-    });
-  }
-  return client;
-}
+export { backendConfigured };
 
 type CheckedNannyRow = {
   id: string;
@@ -34,12 +17,12 @@ type CheckedNannyRow = {
   experience_years: number;
   duties: string[];
   about: string;
+  kind?: string;
 };
 
 export async function fetchVerifiedStaff(): Promise<StaffMember[] | null> {
-  const db = getClient();
-  if (!db) return null;
-  const { data, error } = await db.rpc('list_verified_staff');
+  if (!backendConfigured()) return null;
+  const { data, error } = await apiRpc('list_verified_staff');
   if (error || !Array.isArray(data)) return null;
   return data
     .filter((row) => row && typeof row.id === 'string' && typeof row.name === 'string' && isStaffRole(row.role))
@@ -54,9 +37,8 @@ export async function fetchVerifiedStaff(): Promise<StaffMember[] | null> {
 }
 
 export async function fetchCheckedNannies(): Promise<Nanny[] | null> {
-  const db = getClient();
-  if (!db) return null;
-  const { data, error } = await db.rpc('list_checked_nannies');
+  if (!backendConfigured()) return null;
+  const { data, error } = await apiRpc('list_checked_nannies');
   if (error || !Array.isArray(data)) return null;
   return (data as CheckedNannyRow[])
     .filter((row) => row && typeof row.id === 'string' && typeof row.name === 'string')
@@ -73,13 +55,13 @@ export async function fetchCheckedNannies(): Promise<Nanny[] | null> {
       about: row.about,
       demo: false,
       checked: true,
+      kind: isNannyKind(row.kind) ? row.kind : 'nanny',
     }));
 }
 
 export async function submitNanny(nanny: Nanny) {
-  const db = getClient();
-  if (!db || !nanny.contact) return false;
-  const { data, error } = await db.rpc('submit_nanny', {
+  if (!backendConfigured() || !nanny.contact) return false;
+  const { data, error } = await apiRpc('submit_nanny', {
     p_id: nanny.id,
     p_name: nanny.name,
     p_district: nanny.district,
@@ -89,8 +71,11 @@ export async function submitNanny(nanny: Nanny) {
     p_about: nanny.about,
     p_contact: nanny.contact,
     p_city: nanny.city || DEFAULT_CITY,
+    p_kind: nanny.kind || 'nanny',
   });
-  return !error && data === true;
+  if (error) return false;
+  if (typeof data === 'string' && data.trim()) return data.trim();
+  return data === true;
 }
 
 export async function submitNannyRequest(input: {
@@ -101,10 +86,10 @@ export async function submitNannyRequest(input: {
   momName: string;
   contact: string;
   note: string;
+  need?: CareNeed;
 }) {
-  const db = getClient();
-  if (!db) return false;
-  const { data, error } = await db.rpc('submit_nanny_request', {
+  if (!backendConfigured()) return false;
+  const { data, error } = await apiRpc('submit_nanny_request', {
     p_nanny_id: input.nannyId,
     p_nanny_name: input.nannyName,
     p_district: input.district,
@@ -112,14 +97,14 @@ export async function submitNannyRequest(input: {
     p_contact: input.contact,
     p_note: input.note,
     p_city: input.city || DEFAULT_CITY,
+    p_need: input.need || 'sit',
   });
   return !error && data === true;
 }
 
 export async function submitBooking(input: { name: string; contact: string; when: string; note: string; city: string }) {
-  const db = getClient();
-  if (!db) return false;
-  const { data, error } = await db.rpc('submit_booking', {
+  if (!backendConfigured()) return false;
+  const { data, error } = await apiRpc('submit_booking', {
     p_name: input.name,
     p_contact: input.contact,
     p_when: input.when,
@@ -138,9 +123,8 @@ export type RemoteChatMessage = {
 };
 
 export async function fetchChatMessages(room: string, senderKey: string): Promise<RemoteChatMessage[] | null> {
-  const db = getClient();
-  if (!db) return null;
-  const { data, error } = await db.rpc('list_chat_messages', { p_room: room });
+  if (!backendConfigured()) return null;
+  const { data, error } = await apiRpc('list_chat_messages', { p_room: room });
   if (error || !Array.isArray(data)) return null;
   return data
     .filter((row) => row && typeof row.id === 'string' && typeof row.body === 'string')
@@ -161,9 +145,8 @@ export async function sendChatMessage(input: {
   senderKey: string;
   at: number;
 }) {
-  const db = getClient();
-  if (!db) return false;
-  const { data, error } = await db.rpc('send_chat_message', {
+  if (!backendConfigured()) return false;
+  const { data, error } = await apiRpc('send_chat_message', {
     p_id: input.id,
     p_room: input.room,
     p_name: input.name,
@@ -175,9 +158,8 @@ export async function sendChatMessage(input: {
 }
 
 export async function trackEvent(input: { visitorKey: string; event: string }) {
-  const db = getClient();
-  if (!db) return false;
-  const { data, error } = await db.rpc('track_event', {
+  if (!backendConfigured()) return false;
+  const { data, error } = await apiRpc('track_event', {
     p_visitor_key: input.visitorKey,
     p_event: input.event,
   });

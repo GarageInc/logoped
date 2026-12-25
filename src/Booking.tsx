@@ -17,16 +17,18 @@ export function BookingPanel() {
   const [when, setWhen] = useState('');
   const [note, setNote] = useState('');
   const [saved, setSaved] = useState(() => readLocal(BOOKING_KEY) ?? '');
+  const [more, setMore] = useState(false);
   const canCopy = saved.includes('Контакт:') && !saved.includes('Заявку отправили команде');
 
   const submit = async () => {
-    if (!name.trim() || !contact.trim() || !city.trim()) {
-      setSaved('Укажите имя, город и как с вами связаться.');
+    const cityName = city.trim() || DEFAULT_CITY;
+    if (!name.trim() || !contact.trim()) {
+      setSaved('Укажите имя и как с вами связаться.');
       return;
     }
     const text = [
       `Заявка: ${name.trim()}`,
-      `Город: ${city.trim()}`,
+      `Город: ${cityName}`,
       `Контакт: ${contact.trim()}`,
       when.trim() ? `Когда удобно: ${when.trim()}` : '',
       note.trim(),
@@ -41,7 +43,7 @@ export function BookingPanel() {
         contact: contact.trim(),
         when: when.trim(),
         note: note.trim(),
-        city: city.trim(),
+        city: cityName,
       });
       if (sent) {
         track('submit_booking');
@@ -75,19 +77,26 @@ export function BookingPanel() {
         Телефон или Telegram
         <input value={contact} onChange={(event) => setContact(event.target.value)} autoComplete="tel" maxLength={80} />
       </label>
-      <label className="field">
-        Город
-        <input value={city} onChange={(event) => setCity(event.target.value)} maxLength={80} />
-      </label>
-      <label className="field">
-        Когда удобно
-        <input value={when} onChange={(event) => setWhen(event.target.value)} placeholder="Будни после 17:00" />
-      </label>
-      <label className="field">
-        Что беспокоит
-        <textarea value={note} onChange={(event) => setNote(event.target.value)} rows={4} />
-      </label>
+      {more && (
+        <>
+          <label className="field">
+            Город
+            <input value={city} onChange={(event) => setCity(event.target.value)} maxLength={80} />
+          </label>
+          <label className="field">
+            Когда удобно
+            <input value={when} onChange={(event) => setWhen(event.target.value)} placeholder="Будни после 17:00" />
+          </label>
+          <label className="field">
+            Что беспокоит
+            <textarea value={note} onChange={(event) => setNote(event.target.value)} rows={4} />
+          </label>
+        </>
+      )}
       <div className="dialog-actions">
+        <button type="button" className="xp-btn more-toggle" onClick={() => setMore((value) => !value)}>
+          {more ? 'Скрыть остальное' : 'Остальное можно заполнить позже'}
+        </button>
         <button type="button" className="xp-btn is-primary" onClick={() => void submit()}>
           {shared ? 'Отправить заявку' : 'Сохранить заявку'}
         </button>

@@ -1,10 +1,20 @@
 import { useEffect, useMemo, useState } from 'react';
+import {
+  accountsConfigured,
+  currentAccount,
+  loadCloudCabinet,
+  saveCloudCabinet,
+  signInAccount,
+  signOutAccount,
+  signUpAccount,
+} from './accountApi';
 import { track } from './analytics';
 import { copyText } from './clipboard';
 import {
   exportProfileJson,
   importProfileJson,
   loadProfile,
+  mergeAccountSnapshot,
   migrateProfileToAccount,
   profileRoleLabel,
   saveProfileCard,
@@ -27,8 +37,28 @@ export function ProfilePanel() {
   const [city, setCity] = useState(initial.profile.city);
   const [contact, setContact] = useState(initial.profile.contact);
   const [status, setStatus] = useState('');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [accountEmail, setAccountEmail] = useState('');
+  const [more, setMore] = useState(false);
 
-  const refresh = () => setSnapshot(loadProfile());
+  const refresh = () => {
+    const next = loadProfile();
+    setSnapshot(next);
+    setName(next.profile.name);
+    setRole(next.profile.role);
+    setCity(next.profile.city);
+    setContact(next.profile.contact);
+  };
+
+  const syncCloud = async (accountId: string) => {
+    const migration = migrateProfileToAccount(accountId);
+    if (!migration.ok) return;
+    const remote = await loadCloudCabinet();
+    const merged = mergeAccountSnapshot(remote);
+    await saveCloudCabinet(merged);
+    refresh();
+  };
 
   useEffect(() => {
     const onChange = () => {
@@ -39,9 +69,25 @@ export function ProfilePanel() {
     return () => window.removeEventListener('mama-profile-changed', onChange);
   }, []);
 
-  const save = () => {
-    setSnapshot(saveProfileCard({ name, role, city, contact }));
+  useEffect(() => {
+    if (!accountsConfigured()) return;
+    void currentAccount().then(async (account) => {
+      if (!account) return;
+      setAccountEmail(account.email);
+      await syncCloud(account.id);
+    });
+  }, []);
+
+  const save = async () => {
+    const next = saveProfileCard({ name, role, city, contact });
+    setSnapshot(next);
     track('save_profile');
+    const account = await currentAccount();
+    if (account) {
+      const saved = await saveCloudCabinet(next);
+      setStatus(saved ? 'Карточка сохранена в аккаунте.' : 'Карточка сохранена в этом браузере. В аккаунт сейчас не записалась.');
+      return;
+    }
     setStatus('Карточка сохранена в этом браузере.');
   };
 
@@ -68,46 +114,113 @@ export function ProfilePanel() {
       setStatus('Этот файл не похож на историю личного кабинета.');
       return;
     }
-    const next = loadProfile();
-    setSnapshot(next);
-    setName(next.profile.name);
-    setRole(next.profile.role);
-    setCity(next.profile.city);
-    setContact(next.profile.contact);
+    refresh();
+    const account = await currentAccount();
+    if (account) await saveCloudCabinet(loadProfile());
     setStatus('История загружена в этот браузер.');
   };
 
-  const migration = migrateProfileToAccount(snapshot.profileId);
+  const enterAccount = async (mode: 'in' | 'up') => {
+    const result = mode === 'up' ? await signUpAccount(email, password) : await signInAccount(email, password);
+    if (!result.ok) {
+      setStatus(result.reason === 'no-backend' ? 'Аккаунт сейчас недоступен. История остаётся в этом браузере.' : 'Не получилось войти. Проверьте почту и пароль.');
+      return;
+    }
+    if ('needsConfirm' in result && result.needsConfirm) {
+      setStatus('Проверьте почту и подтвердите аккаунт. Потом войдите здесь же.');
+      return;
+    }
+    const account = await currentAccount();
+    if (!account) {
+      setStatus('Не получилось открыть аккаунт.');
+      return;
+    }
+    setAccountEmail(account.email);
+    setPassword('');
+    await syncCloud(account.id);
+    setStatus('Вы вошли. История из этого браузера перенесена в аккаунт.');
+  };
+
+  const leaveAccount = async () => {
+    await signOutAccount();
+    setAccountEmail('');
+    setStatus('Вы вышли. История остаётся в этом браузере.');
+  };
 
   return (
     <div className="panel profile-panel">
       <h2>Личный кабинет</h2>
       <p className="panel-lead">
-        Здесь хранится ваша история: заявки, анкета, занятия, чат и блокнот. Регистрации пока нет, всё лежит в этом
-        браузере. Позже эту историю можно будет перенести в аккаунт.
+        Здесь хранится ваша история: заявки, анкета, занятия, чат и блокнот. Без входа всё лежит в этом браузере. Если
+        войти, ту же историю можно открыть в другом браузере.
       </p>
-      <div className="choice-row">
-        {ROLES.map((item) => (
-          <label key={item}>
-            <input type="radio" name="profile-role" checked={role === item} onChange={() => setRole(item)} />
-            {profileRoleLabel(item)}
-          </label>
-        ))}
-      </div>
+      {accountsConfigured() && (
+        <div className="profile-account">
+          <h3>Аккаунт</h3>
+          {accountEmail ? (
+            <>
+              <p>Вы вошли как {accountEmail}.</p>
+              <button type="button" className="xp-btn" onClick={() => void leaveAccount()}>
+                Выйти
+              </button>
+            </>
+          ) : (
+            <>
+              <label className="field">
+                Почта
+                <input value={email} onChange={(event) => setEmail(event.target.value)} autoComplete="email" />
+              </label>
+              <label className="field">
+                Пароль
+                <input
+                  type="password"
+                  value={password}
+                  onChange={(event) => setPassword(event.target.value)}
+                  autoComplete="current-password"
+                />
+              </label>
+              <div className="dialog-actions">
+                <button type="button" className="xp-btn is-primary" onClick={() => void enterAccount('in')}>
+                  Войти
+                </button>
+                <button type="button" className="xp-btn" onClick={() => void enterAccount('up')}>
+                  Создать аккаунт
+                </button>
+              </div>
+              <p>Для аккаунта нужны только почта и пароль. Имя, город и контакт можно дописать ниже.</p>
+            </>
+          )}
+        </div>
+      )}
       <label className="field">
         Имя
         <input value={name} onChange={(event) => setName(event.target.value)} maxLength={80} autoComplete="name" />
       </label>
-      <label className="field">
-        Город
-        <input value={city} onChange={(event) => setCity(event.target.value)} maxLength={80} />
-      </label>
-      <label className="field">
-        Телефон или Telegram
-        <input value={contact} onChange={(event) => setContact(event.target.value)} maxLength={80} />
-      </label>
+      {more && (
+        <>
+          <div className="choice-row">
+            {ROLES.map((item) => (
+              <label key={item}>
+                <input type="radio" name="profile-role" checked={role === item} onChange={() => setRole(item)} />
+                {profileRoleLabel(item)}
+              </label>
+            ))}
+          </div>
+          <label className="field">
+            Город
+            <input value={city} onChange={(event) => setCity(event.target.value)} maxLength={80} />
+          </label>
+          <label className="field">
+            Телефон или Telegram
+            <input value={contact} onChange={(event) => setContact(event.target.value)} maxLength={80} />
+          </label>
+        </>
+      )}
       <div className="dialog-actions">
-        <button type="button" className="xp-btn is-primary" onClick={save}>
+        <button type="button" className="xp-btn more-toggle" onClick={() => setMore((value) => !value)}>
+          {more ? 'Скрыть остальное' : 'Остальное можно заполнить позже'}
+        </button>
+        <button type="button" className="xp-btn is-primary" onClick={() => void save()}>
           Сохранить карточку
         </button>
         <button type="button" className="xp-btn" onClick={refresh}>
@@ -129,10 +242,7 @@ export function ProfilePanel() {
         </ul>
       )}
       <h3>Перенос</h3>
-      <p>
-        Сейчас история живёт только здесь. Файл можно сохранить и загрузить в другом браузере. Когда появятся аккаунты,
-        этот же снимок уйдёт в перенос.
-      </p>
+      <p>Файл можно сохранить и загрузить в другом браузере. Если войти в аккаунт, история уйдёт туда же.</p>
       <div className="dialog-actions">
         <button type="button" className="xp-btn" onClick={download}>
           Скачать историю
@@ -149,7 +259,6 @@ export function ProfilePanel() {
           onChange={(event) => void importFile(event.target.files?.[0])}
         />
       </label>
-      {!migration.ok && <p className="status-line">Перенос в аккаунт ещё не включён. Снимок для него уже собирается.</p>}
       {status && <p className="status-line">{status}</p>}
     </div>
   );

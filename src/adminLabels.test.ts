@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { agesLabel, eventLabel, roomTitle, scheduleLabel, visitorTitle } from './adminLabels';
+import { agesLabel, eventLabel, kindLabel, requestStatusLabel, roomTitle, scheduleLabel, visitorTitle } from './adminLabels';
 
 describe('подписи админки', () => {
   it('переводит действия, возраст и график на обычный язык', () => {
@@ -14,5 +14,7 @@ describe('подписи админки', () => {
     expect(roomTitle('MamaKabinet-abc12')).toBe('Занятие с логопедом');
     expect(visitorTitle(1)).toBe('Новый посетитель');
     expect(visitorTitle(3)).toBe('Вернувшийся посетитель');
+    expect(kindLabel('both')).toBe('Няня-логопед');
+    expect(requestStatusLabel('taken')).toBe('Специалист взял');
   });
 });

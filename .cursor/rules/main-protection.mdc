@@ -1,0 +1,7 @@
+# Защита main
+
+На GitHub у `GarageInc/logoped` ветка `main` закрыта от force-push и удаления.
+
+Правки в `main` не переписывай силой.
+
+Пример: обычный push в `main` проходит, `git push --force` в `main` не делай.

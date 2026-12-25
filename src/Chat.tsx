@@ -24,10 +24,12 @@ import {
 } from './chatStore';
 import { copyText } from './clipboard';
 import { chatFromLocation, chatInviteLink, makeChatCode, roomFromLocation } from './jitsi';
+import { inviteFromLocation, roomAllowed } from './chatInvite';
 import { getLessonPeer, subscribeLessonPeer } from './lessonPeer';
 import {
   createPeer,
   existingDataConnection,
+  listDataConnections,
   isUnavailableId,
   peerErrorText,
   reconnectPeer,
@@ -35,27 +37,10 @@ import {
   type DataConnection,
   type Peer,
 } from './p2p';
-import { isLessonRoom, isStoredChatRoom } from './rooms';
+import { isLessonRoom } from './rooms';
 import { readLocal, writeLocal } from './storage';
 
 const NAME_KEY = 'mama-chat-name';
-
-function roomAllowed(room: string, shared: boolean) {
-  if (!room) return false;
-  if (!shared) return room.length <= 64;
-  return isStoredChatRoom(room);
-}
-
-function inviteFromLocation() {
-  const chat = chatFromLocation();
-  if (chat) return { room: chat, role: 'guest' as const };
-  const lesson = roomFromLocation();
-  if (lesson && isLessonRoom(lesson)) {
-    const hosted = getLessonPeer(lesson)?.role === 'host';
-    return { room: lesson, role: hosted ? ('host' as const) : ('guest' as const) };
-  }
-  return { room: '', role: 'host' as const };
-}
 
 export function ChatPanel() {
   const invited = inviteFromLocation();
@@ -71,6 +56,7 @@ export function ChatPanel() {
   const peerRef = useRef<Peer | null>(null);
   const ownedPeerRef = useRef(false);
   const connRef = useRef<DataConnection | null>(null);
+  const extraConnsRef = useRef(new Set<DataConnection>());
   const ownedConnRef = useRef(false);
   const boundConnsRef = useRef(new WeakSet<DataConnection>());
   const retryRef = useRef(0);
@@ -158,6 +144,8 @@ export function ChatPanel() {
     window.clearTimeout(hostRetryRef.current);
     unbindPeerListeners();
     if (ownedConnRef.current) connRef.current?.close();
+    for (const extra of extraConnsRef.current) extra.close();
+    extraConnsRef.current.clear();
     connRef.current = null;
     ownedConnRef.current = false;
     if (ownedPeerRef.current) peerRef.current?.destroy();
@@ -188,9 +176,31 @@ export function ChatPanel() {
     logRef.current?.scrollTo({ top: logRef.current.scrollHeight });
   }, [messages, joined]);
 
+  const lessonGroup = () => isLessonRoom(roomRef.current.trim()) && roleRef.current === 'host';
+
+  const openChatConns = () => {
+    const found: DataConnection[] = [];
+    if (connRef.current?.open) found.push(connRef.current);
+    for (const extra of extraConnsRef.current) {
+      if (extra.open && extra !== connRef.current) found.push(extra);
+    }
+    return found;
+  };
+
+  const sendChatPacket = (packet: ChatPacket, except?: DataConnection) => {
+    for (const conn of openChatConns()) {
+      if (except && conn === except) continue;
+      conn.send(packet);
+    }
+  };
+
   const bindConnection = (conn: DataConnection, owned: boolean) => {
-    connRef.current = conn;
-    ownedConnRef.current = owned;
+    if (lessonGroup() && connRef.current && connRef.current !== conn) {
+      extraConnsRef.current.add(conn);
+    } else {
+      connRef.current = conn;
+      ownedConnRef.current = owned;
+    }
     dialingRef.current = true;
     if (boundConnsRef.current.has(conn)) {
       if (conn.open) {
@@ -202,7 +212,7 @@ export function ChatPanel() {
     }
     boundConnsRef.current.add(conn);
     const onOpen = () => {
-      if (connRef.current !== conn) return;
+      if (connRef.current !== conn && !extraConnsRef.current.has(conn)) return;
       liveRef.current = true;
       dialingRef.current = false;
       window.clearTimeout(retryRef.current);
@@ -221,10 +231,12 @@ export function ChatPanel() {
       }
       if (packet.kind === 'msg' && isChatMessage(packet.message)) {
         applyIncoming([publicMessage(packet.message)]);
+        if (lessonGroup()) sendChatPacket({ kind: 'msg', message: publicMessage(packet.message) }, conn);
         return;
       }
       if (packet.kind === 'react' && isReactionEmoji(packet.emoji) && isFiniteTime(packet.at)) {
         showFloat(packet.emoji);
+        if (lessonGroup()) sendChatPacket(packet, conn);
         const who = clipChatName(packet.name || 'Гость') || 'Гость';
         const text = reactionText(packet.emoji);
         window.setTimeout(() => {
@@ -249,7 +261,14 @@ export function ChatPanel() {
       }
     });
     conn.on('close', () => {
-      if (connRef.current !== conn) return;
+      extraConnsRef.current.delete(conn);
+      if (connRef.current !== conn) {
+        if (openChatConns().length > 0) return;
+      } else {
+        connRef.current = extraConnsRef.current.values().next().value ?? null;
+        extraConnsRef.current.delete(connRef.current as DataConnection);
+        if (connRef.current?.open) return;
+      }
       liveRef.current = false;
       dialingRef.current = false;
       setLive(false);
@@ -279,12 +298,19 @@ export function ChatPanel() {
   const attachExistingOrListen = (peer: Peer, asHost: boolean, roomName: string) => {
     const existing = existingDataConnection(peer, asHost ? '' : roomName);
     if (existing) bindConnection(existing, false);
+    if (asHost && isLessonRoom(roomName)) {
+      for (const conn of listDataConnections(peer)) bindConnection(conn, false);
+    }
     if (!asHost) {
       const reused = Boolean(getLessonPeer(roomName));
       if (!existing?.open && !reused) dialGuest(roomName);
       return;
     }
     const onConnection = (conn: DataConnection) => {
+      if (isLessonRoom(roomRef.current.trim())) {
+        bindConnection(conn, !getLessonPeer(roomRef.current.trim()));
+        return;
+      }
       const prev = connRef.current;
       const prevOwned = ownedConnRef.current;
       connRef.current = null;
@@ -387,7 +413,7 @@ export function ChatPanel() {
     occupyingRef.current = true;
     unbindPeerListeners();
     if (ownedPeerRef.current) peerRef.current?.destroy();
-    const peer = createPeer(roomName);
+    const peer = await createPeer(roomName);
     peerRef.current = peer;
     ownedPeerRef.current = true;
     attachExistingOrListen(peer, true, roomName);
@@ -438,7 +464,7 @@ export function ChatPanel() {
   const startOwnGuest = async (roomName: string, gen: number) => {
     unbindPeerListeners();
     if (ownedPeerRef.current) peerRef.current?.destroy();
-    const peer = createPeer();
+    const peer = await createPeer();
     peerRef.current = peer;
     ownedPeerRef.current = true;
     const onError = (error: Error) => {
@@ -502,7 +528,11 @@ export function ChatPanel() {
       if (!joinedRef.current || liveRef.current) return;
       const current = getLessonPeer(roomRef.current.trim());
       if (!current || peerRef.current !== current.peer) return;
-      const found = existingDataConnection(current.peer, current.role === 'host' ? '' : roomRef.current.trim());
+      if (current.role === 'host') {
+        for (const conn of listDataConnections(current.peer)) bindConnection(conn, false);
+        return;
+      }
+      const found = existingDataConnection(current.peer, roomRef.current.trim());
       if (found) bindConnection(found, false);
     }, 500);
     return true;
@@ -647,9 +677,9 @@ export function ChatPanel() {
   const dispatchOutgoing = (message: ChatMessage, extra?: ChatPacket) => {
     applyIncoming([message]);
     track('chat_send');
-    if (connRef.current?.open) {
-      connRef.current.send({ kind: 'msg', message: publicMessage(message) } satisfies ChatPacket);
-      if (extra) connRef.current.send(extra);
+    if (openChatConns().length > 0) {
+      sendChatPacket({ kind: 'msg', message: publicMessage(message) } satisfies ChatPacket);
+      if (extra) sendChatPacket(extra);
       setStatus('Собеседник в чате.');
     } else if (!shared) {
       setStatus('Сообщение сохранено здесь. Собеседник получит его, только если вы останетесь в комнате и он зайдёт.');
@@ -665,10 +695,10 @@ export function ChatPanel() {
       }).then((sent) => {
         if (!aliveRef.current) return;
         if (sent) {
-          if (!connRef.current?.open) setStatus('Сообщение сохранено в комнате. Собеседник увидит его, когда откроет эту ссылку.');
+          if (openChatConns().length === 0) setStatus('Сообщение сохранено в комнате. Собеседник увидит его, когда откроет эту ссылку.');
           return;
         }
-        if (!connRef.current?.open) {
+        if (openChatConns().length === 0) {
           setStatus('Сообщение осталось здесь. Комната сейчас не записалась, напишите в поддержку, если собеседник его не увидит.');
         }
       });
@@ -688,7 +718,7 @@ export function ChatPanel() {
     const who = clipChatName(nameRef.current) || 'Гость';
     showFloat(emoji);
     const message = makeOutgoingMessage(who, reactionText(emoji));
-    if (connRef.current?.open) {
+    if (openChatConns().length > 0) {
       dispatchOutgoing(message, { kind: 'react', emoji, name: who, at: message.at });
       return;
     }

@@ -1,9 +1,4 @@
-import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-
-const url = import.meta.env.VITE_SUPABASE_URL?.trim() ?? '';
-const key = import.meta.env.VITE_SUPABASE_ANON_KEY?.trim() ?? '';
-
-let client: SupabaseClient | null = null;
+import { apiAuth, apiRpc, backendConfigured } from './api';
 
 export type AdminRequest = {
   id: string;
@@ -15,6 +10,8 @@ export type AdminRequest = {
   contact: string;
   note: string;
   createdAt: string;
+  status: string;
+  need: string;
 };
 
 export type AdminBooking = {
@@ -39,6 +36,9 @@ export type AdminNanny = {
   checked: boolean;
   contact: string;
   createdAt: string;
+  kind: string;
+  available: boolean;
+  bindCode: string;
 };
 
 export type AdminChatRoom = {
@@ -93,60 +93,46 @@ export type AdminStaff = {
 };
 
 export function adminConfigured() {
-  return Boolean(url && key);
-}
-
-function getAdminClient() {
-  if (!adminConfigured()) return null;
-  if (!client) {
-    client = createClient(url, key, {
-      auth: {
-        persistSession: true,
-        autoRefreshToken: true,
-        storageKey: 'mama-admin-auth',
-      },
-    });
-  }
-  return client;
+  return backendConfigured();
 }
 
 function asRows<T>(data: unknown): T[] {
   return Array.isArray(data) ? (data as T[]) : [];
 }
 
+async function adminRpc(name: string, args: Record<string, unknown> = {}) {
+  if (!adminConfigured()) return { data: null, error: { message: 'offline' } };
+  return apiRpc(name, args);
+}
+
 export async function adminSignIn(email: string, password: string) {
-  const db = getAdminClient();
-  if (!db) return { ok: false as const, reason: 'offline' as const };
-  const { error } = await db.auth.signInWithPassword({ email: email.trim(), password });
-  if (error) return { ok: false as const, reason: 'auth' as const };
+  if (!adminConfigured()) return { ok: false as const, reason: 'offline' as const };
+  const signed = await apiAuth('sign-in', { email, password }, 'admin');
+  if (!signed.ok) return { ok: false as const, reason: 'auth' as const };
   const admin = await adminWhoami();
   if (!admin) {
-    await db.auth.signOut();
+    await adminSignOut();
     return { ok: false as const, reason: 'denied' as const };
   }
   return { ok: true as const, email: admin };
 }
 
 export async function adminSignOut() {
-  const db = getAdminClient();
-  if (!db) return;
-  await db.auth.signOut();
+  if (!adminConfigured()) return;
+  await apiAuth('sign-out', {}, 'admin');
 }
 
 export async function adminWhoami() {
-  const db = getAdminClient();
-  if (!db) return null;
-  const { data: sessionData } = await db.auth.getSession();
-  if (!sessionData.session) return null;
-  const { data, error } = await db.rpc('admin_whoami');
+  if (!adminConfigured()) return null;
+  const session = await apiAuth('session', undefined, 'admin');
+  if (!session.ok) return null;
+  const { data, error } = await adminRpc('admin_whoami');
   if (error || !Array.isArray(data) || !data[0] || typeof data[0].email !== 'string') return null;
   return data[0].email;
 }
 
 export async function adminListRequests() {
-  const db = getAdminClient();
-  if (!db) return null;
-  const { data, error } = await db.rpc('admin_list_nanny_requests');
+  const { data, error } = await adminRpc('admin_list_nanny_requests');
   if (error) return null;
   return asRows<Record<string, unknown>>(data).map((row) => ({
     id: String(row.id ?? ''),
@@ -158,13 +144,13 @@ export async function adminListRequests() {
     contact: String(row.contact ?? ''),
     note: String(row.note ?? ''),
     createdAt: String(row.created_at ?? ''),
+    status: String(row.status ?? 'new'),
+    need: String(row.need ?? 'sit'),
   }));
 }
 
 export async function adminListBookings() {
-  const db = getAdminClient();
-  if (!db) return null;
-  const { data, error } = await db.rpc('admin_list_bookings');
+  const { data, error } = await adminRpc('admin_list_bookings');
   if (error) return null;
   return asRows<Record<string, unknown>>(data).map((row) => ({
     id: String(row.id ?? ''),
@@ -178,9 +164,7 @@ export async function adminListBookings() {
 }
 
 export async function adminListNannies() {
-  const db = getAdminClient();
-  if (!db) return null;
-  const { data, error } = await db.rpc('admin_list_nannies');
+  const { data, error } = await adminRpc('admin_list_nannies');
   if (error) return null;
   return asRows<Record<string, unknown>>(data).map((row) => ({
     id: String(row.id ?? ''),
@@ -194,20 +178,19 @@ export async function adminListNannies() {
     checked: Boolean(row.checked),
     contact: String(row.contact ?? ''),
     createdAt: String(row.created_at ?? ''),
+    kind: String(row.kind ?? 'nanny'),
+    available: row.available !== false,
+    bindCode: String(row.bind_code ?? ''),
   }));
 }
 
 export async function adminSetNannyChecked(id: string, checked: boolean) {
-  const db = getAdminClient();
-  if (!db) return false;
-  const { data, error } = await db.rpc('admin_set_nanny_checked', { p_id: id, p_checked: checked });
+  const { data, error } = await adminRpc('admin_set_nanny_checked', { p_id: id, p_checked: checked });
   return !error && data === true;
 }
 
 export async function adminListStaff() {
-  const db = getAdminClient();
-  if (!db) return null;
-  const { data, error } = await db.rpc('admin_list_staff');
+  const { data, error } = await adminRpc('admin_list_staff');
   if (error) return null;
   return asRows<Record<string, unknown>>(data).map((row): AdminStaff => ({
     id: String(row.id ?? ''),
@@ -229,9 +212,7 @@ export async function adminSaveStaff(input: {
   about: string;
   contact: string;
 }) {
-  const db = getAdminClient();
-  if (!db) return false;
-  const { data, error } = await db.rpc('admin_save_staff', {
+  const { data, error } = await adminRpc('admin_save_staff', {
     p_id: input.id,
     p_name: input.name,
     p_role: input.role,
@@ -243,16 +224,12 @@ export async function adminSaveStaff(input: {
 }
 
 export async function adminSetStaffVerified(id: string, verified: boolean) {
-  const db = getAdminClient();
-  if (!db) return false;
-  const { data, error } = await db.rpc('admin_set_staff_verified', { p_id: id, p_verified: verified });
+  const { data, error } = await adminRpc('admin_set_staff_verified', { p_id: id, p_verified: verified });
   return !error && data === true;
 }
 
 export async function adminListChatRooms() {
-  const db = getAdminClient();
-  if (!db) return null;
-  const { data, error } = await db.rpc('admin_list_chat_rooms');
+  const { data, error } = await adminRpc('admin_list_chat_rooms');
   if (error) return null;
   return asRows<Record<string, unknown>>(data).map((row) => ({
     room: String(row.room ?? ''),
@@ -262,9 +239,7 @@ export async function adminListChatRooms() {
 }
 
 export async function adminListChatMessages(room: string) {
-  const db = getAdminClient();
-  if (!db) return null;
-  const { data, error } = await db.rpc('admin_list_chat_messages', { p_room: room });
+  const { data, error } = await adminRpc('admin_list_chat_messages', { p_room: room });
   if (error) return null;
   return asRows<Record<string, unknown>>(data).map((row) => ({
     id: String(row.id ?? ''),
@@ -275,9 +250,7 @@ export async function adminListChatMessages(room: string) {
 }
 
 export async function adminListVisitors() {
-  const db = getAdminClient();
-  if (!db) return null;
-  const { data, error } = await db.rpc('admin_list_visitors');
+  const { data, error } = await adminRpc('admin_list_visitors');
   if (error) return null;
   return asRows<Record<string, unknown>>(data).map((row) => ({
     visitorKey: String(row.visitor_key ?? ''),
@@ -289,9 +262,7 @@ export async function adminListVisitors() {
 }
 
 export async function adminOverview(): Promise<AdminOverview | null> {
-  const db = getAdminClient();
-  if (!db) return null;
-  const { data, error } = await db.rpc('admin_overview');
+  const { data, error } = await adminRpc('admin_overview');
   const row = asRows<Record<string, unknown>>(data)[0];
   if (error || !row) return null;
   return {
@@ -309,9 +280,7 @@ export async function adminOverview(): Promise<AdminOverview | null> {
 }
 
 export async function adminListEvents() {
-  const db = getAdminClient();
-  if (!db) return null;
-  const { data, error } = await db.rpc('admin_list_events');
+  const { data, error } = await adminRpc('admin_list_events');
   if (error) return null;
   return asRows<Record<string, unknown>>(data).map((row) => ({
     event: String(row.event ?? ''),

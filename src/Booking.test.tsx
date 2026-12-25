@@ -23,12 +23,12 @@ beforeEach(() => {
 });
 
 describe('запись к логопеду', () => {
-  it('без имени, города и контакта не сохраняет', async () => {
+  it('без имени и контакта не сохраняет', async () => {
     const user = userEvent.setup();
     render(<BookingPanel />);
-    await user.clear(screen.getByLabelText('Город'));
+    expect(screen.queryByLabelText('Город')).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Сохранить заявку' }));
-    expect(screen.getByText('Укажите имя, город и как с вами связаться.')).toBeInTheDocument();
+    expect(screen.getByText('Укажите имя и как с вами связаться.')).toBeInTheDocument();
     expect(localStorage.getItem('logoped-booking')).toBeNull();
   });
 

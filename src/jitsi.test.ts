@@ -16,6 +16,7 @@ describe('ссылки кабинета', () => {
   it('ссылка занятия убирает chat и ставит room', () => {
     window.history.replaceState({}, '', '/?chat=MamaChat-old');
     const url = new URL(inviteLink('MamaKabinet-abc12'));
+    expect(url.origin).toBe('https://mamin-kabinet.pages.dev');
     expect(url.searchParams.get('room')).toBe('MamaKabinet-abc12');
     expect(url.searchParams.get('chat')).toBeNull();
   });

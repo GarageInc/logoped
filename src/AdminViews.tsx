@@ -10,7 +10,7 @@ import type {
   AdminStaff,
   AdminVisitor,
 } from './adminApi';
-import { agesLabel, eventLabel, roomTitle, scheduleLabel, visitorTitle, whenLabel } from './adminLabels';
+import { agesLabel, eventLabel, kindLabel, requestStatusLabel, roomTitle, scheduleLabel, visitorTitle, whenLabel } from './adminLabels';
 import { staffRoleLabel } from './staff';
 import { VerifiedBadge } from './VerifiedBadge';
 
@@ -210,7 +210,8 @@ export function AdminRequests({ rows }: { rows: AdminRequest[] }) {
           <p>
             Город: {row.city}, {row.district}
           </p>
-          <p>Просила няню: {row.nannyName}</p>
+          <p>Просила: {row.nannyName}</p>
+          <p>Статус: {requestStatusLabel(row.status)}</p>
           {row.note && <p>Когда нужна помощь: {row.note}</p>}
         </Card>
       ))}
@@ -252,10 +253,12 @@ export function AdminNannies({
         <Card key={row.id}>
           <p className="admin-kicker">{row.checked ? 'Уже в поиске' : 'Ждёт проверки'}</p>
           <h2>{row.name}</h2>
+          <p>{kindLabel(row.kind)}{row.available ? '' : ' · сейчас не берёт заявки'}</p>
           <VerifiedBadge checked={row.checked} />
           <p>
             Связаться: <strong>{row.contact || 'контакт не указан'}</strong>
           </p>
+          {row.bindCode ? <p>Код для бота: {row.bindCode}</p> : null}
           <p>
             {row.city}, {row.district} · {row.rate} ₽/час
           </p>

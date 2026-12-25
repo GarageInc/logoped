@@ -42,6 +42,7 @@ export class FakeDataConnection {
 export class FakeMediaConnection {
   peer: string;
   peerConnection: null = null;
+  remoteStream: { id: string } | null = null;
   private handlers = new Map<string, Handler[]>();
 
   constructor(peer: string) {
@@ -72,20 +73,26 @@ export class FakeMediaConnection {
   }
 
   emit(event: string, ...args: unknown[]) {
+    if (event === 'stream' && args[0] && typeof args[0] === 'object') {
+      this.remoteStream = args[0] as { id: string };
+    }
     for (const handler of this.handlers.get(event) ?? []) handler(...args);
   }
 }
 
 export class FakePeer {
+  static instances: FakePeer[] = [];
   id: string;
   open = false;
   destroyed = false;
   disconnected = false;
   connections: Record<string, FakeDataConnection[]> = {};
+  calls: string[] = [];
   private handlers = new Map<string, Handler[]>();
 
   constructor(idOrOptions?: string | object) {
-    this.id = typeof idOrOptions === 'string' ? idOrOptions : 'anon-peer';
+    this.id = typeof idOrOptions === 'string' ? idOrOptions : `guest-${FakePeer.instances.length + 1}`;
+    FakePeer.instances.push(this);
     queueMicrotask(() => {
       if (this.destroyed) return;
       this.open = true;
@@ -119,6 +126,7 @@ export class FakePeer {
   }
 
   call(peer: string, _stream?: object) {
+    this.calls.push(peer);
     return new FakeMediaConnection(peer);
   }
 

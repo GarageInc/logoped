@@ -32,7 +32,9 @@ export function visitorKey() {
 
 export function track(event: AnalyticsEvent) {
   if (!backendConfigured()) return;
-  void trackEvent({ visitorKey: visitorKey(), event });
+  void trackEvent({ visitorKey: visitorKey(), event }).then((ok) => {
+    if (!ok) console.warn('Событие сайта сейчас не записалось.');
+  });
 }
 
 export function trackVisit() {

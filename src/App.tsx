@@ -1,8 +1,22 @@
-import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { COMPACT_QUERY } from './compact';
 import { clinic } from './config';
+import {
+  DESKTOP_ORDER,
+  PHONE_MORE,
+  PHONE_TABS,
+  SESSION_IDS,
+  WINDOW_META,
+  clampIcon,
+  clampWindow,
+  defaultIconPositions,
+  initialWindows,
+  raiseWindow,
+  type DeskWindow,
+  type IconPoint,
+} from './deskLayout';
 import { DesktopIcon, type WindowId } from './icons';
-import { WindowTitle } from './WindowTitle';
+import { WindowChrome } from './WindowChrome';
 import { CallPanel } from './Call';
 import { ChatPanel } from './Chat';
 import { chatFromLocation, roomFromLocation } from './jitsi';
@@ -19,153 +33,8 @@ import { SupportWidget } from './Support';
 import { track, trackVisit } from './analytics';
 import { readSession } from './storage';
 
-interface DeskWindow {
-  id: WindowId;
-  title: string;
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-  z: number;
-  minimized: boolean;
-  maximized: boolean;
-  open: boolean;
-}
-
-const WINDOW_META: Record<WindowId, { title: string; label: string; w: number; h: number }> = {
-  cabinet: { title: 'Кабинет', label: 'Кабинет', w: 560, h: 540 },
-  nannies: { title: 'Поиск няни', label: 'Няни', w: 780, h: 640 },
-  call: { title: 'Созвон с логопедом', label: 'Созвон', w: 720, h: 520 },
-  chat: { title: 'Чат', label: 'Чат', w: 520, h: 500 },
-  practice: { title: 'Упражнения', label: 'Упражнения', w: 520, h: 380 },
-  booking: { title: 'Запись', label: 'Запись', w: 420, h: 540 },
-  notes: { title: 'Задание.txt - Блокнот', label: 'Блокнот', w: 420, h: 340 },
-  profile: { title: 'Личный кабинет', label: 'Моё', w: 520, h: 560 },
-  help: { title: 'Справка', label: 'Справка', w: 460, h: 460 },
-};
-
-const DESKTOP_ORDER: WindowId[] = ['cabinet', 'nannies', 'call', 'chat', 'practice', 'booking', 'notes', 'profile', 'help'];
-const SESSION_IDS: WindowId[] = ['call', 'chat'];
-const PHONE_TABS: WindowId[] = ['cabinet', 'nannies', 'call', 'chat'];
-const PHONE_MORE: WindowId[] = ['profile', 'booking', 'practice', 'notes', 'help'];
-const ICON_W = 76;
-const ICON_H = 76;
-const ICON_ORIGIN = { x: 10, y: 12 };
-
-type Phase = 'launch' | 'boot' | 'desk';
-type IconPoint = { x: number; y: number };
-
-function defaultIconPositions(): Record<WindowId, IconPoint> {
-  const height = typeof window === 'undefined' ? 800 : window.innerHeight;
-  const rows = Math.max(1, Math.floor((height - 46 - ICON_ORIGIN.y) / ICON_H));
-  return Object.fromEntries(
-    DESKTOP_ORDER.map((id, index) => {
-      const col = Math.floor(index / rows);
-      const row = index % rows;
-      return [id, { x: ICON_ORIGIN.x + col * (ICON_W + 10), y: ICON_ORIGIN.y + row * ICON_H }];
-    }),
-  ) as Record<WindowId, IconPoint>;
-}
-
-function clampIcon(point: IconPoint, width: number, height: number): IconPoint {
-  return {
-    x: Math.min(Math.max(0, point.x), Math.max(0, width - ICON_W)),
-    y: Math.min(Math.max(0, point.y), Math.max(0, height - 30 - ICON_H)),
-  };
-}
-
-function clampWindow(item: DeskWindow, width: number, height: number): DeskWindow {
-  const maxW = Math.max(280, width - 16);
-  const maxH = Math.max(180, height - 46);
-  return {
-    ...item,
-    w: Math.min(item.w, maxW),
-    h: Math.min(item.h, maxH),
-    x: Math.min(Math.max(0, item.x), Math.max(0, width - 96)),
-    y: Math.min(Math.max(0, item.y), Math.max(0, height - 58)),
-  };
-}
-
 function readLessonHost(room: string) {
   return Boolean(room) && readSession('logoped-call-role') === 'therapist' && readSession('logoped-call-room') === room;
-}
-
-function initialWindows(openCall: boolean, openChat: boolean): DeskWindow[] {
-  const width = typeof window === 'undefined' ? 1440 : window.innerWidth;
-  const height = typeof window === 'undefined' ? 900 : window.innerHeight;
-  const windows: DeskWindow[] = DESKTOP_ORDER.map((id, index) => ({
-    id,
-    title: WINDOW_META[id].title,
-    x: 108 + index * 18,
-    y: 24 + index * 16,
-    w: WINDOW_META[id].w,
-    h: WINDOW_META[id].h,
-    z: index + 1,
-    minimized: false,
-    maximized: (id === 'call' && openCall) || (id === 'chat' && openChat && !openCall),
-    open: id === 'cabinet' || (id === 'call' && openCall) || (id === 'chat' && (openChat || openCall)),
-  }));
-  if (openCall) {
-    const call = windows.find((item) => item.id === 'call');
-    if (call) call.z = DESKTOP_ORDER.length + 2;
-  } else if (openChat) {
-    const chat = windows.find((item) => item.id === 'chat');
-    if (chat) chat.z = DESKTOP_ORDER.length + 2;
-  }
-  return windows.map((item) => clampWindow(item, width, height));
-}
-
-function WindowChrome({
-  item,
-  active,
-  onOpen,
-  onMinimize,
-  onToggleMaximize,
-  onClose,
-  onTitlePointerDown,
-  onTitlePointerMove,
-  onTitlePointerUp,
-  children,
-}: {
-  item: DeskWindow;
-  active: boolean;
-  onOpen: () => void;
-  onMinimize: () => void;
-  onToggleMaximize: () => void;
-  onClose: () => void;
-  onTitlePointerDown: (event: ReactPointerEvent<HTMLDivElement>) => void;
-  onTitlePointerMove: (event: ReactPointerEvent<HTMLDivElement>) => void;
-  onTitlePointerUp: () => void;
-  children: ReactNode;
-}) {
-  return (
-    <section
-      hidden={!item.open || item.minimized}
-      className={`xp-window${active ? ' is-active' : ''}${item.maximized ? ' is-maximized' : ''}${item.id === 'call' ? ' is-call-window' : ''}${item.id === 'chat' ? ' is-chat-window' : ''}`}
-      style={
-        item.maximized
-          ? { left: 0, top: 0, width: '100%', height: '100%', zIndex: item.z }
-          : { left: item.x, top: item.y, width: item.w, height: item.h, zIndex: item.z }
-      }
-      onMouseDown={(event) => {
-        event.stopPropagation();
-        onOpen();
-      }}
-    >
-      <WindowTitle
-        id={item.id}
-        title={item.title}
-        maximized={item.maximized}
-        onMinimize={onMinimize}
-        onToggleMaximize={onToggleMaximize}
-        onClose={onClose}
-        onTitlePointerDown={onTitlePointerDown}
-        onTitlePointerMove={onTitlePointerMove}
-        onTitlePointerUp={onTitlePointerUp}
-      />
-      <div className="xp-body">{children}</div>
-    </section>
-  );
 }
 
 export default function App() {
@@ -174,9 +43,7 @@ export default function App() {
   const openedWithInvite = useRef(isLessonRoom(invitedRoom));
   const lessonInvite = openedWithInvite.current;
   const lessonChat = invitedChat;
-  const [phase, setPhase] = useState<Phase>(lessonInvite ? 'desk' : 'launch');
   const [lessonOpen, setLessonOpen] = useState(lessonInvite);
-  const [boot, setBoot] = useState(0);
   const [windows, setWindows] = useState<DeskWindow[]>(() => initialWindows(false, Boolean(lessonChat)));
   const [startOpen, setStartOpen] = useState(false);
   const [selectedIcon, setSelectedIcon] = useState<WindowId | null>(null);
@@ -198,24 +65,8 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (phase !== 'boot') return;
-    setBoot(0);
-    const started = Date.now();
-    const timer = window.setInterval(() => {
-      const next = Math.min(100, Math.round(((Date.now() - started) / 1100) * 100));
-      setBoot(next);
-      if (next >= 100) {
-        window.clearInterval(timer);
-        setPhase('desk');
-      }
-    }, 50);
-    return () => window.clearInterval(timer);
-  }, [phase]);
-
-  useEffect(() => {
-    if (phase !== 'desk' && !lessonOpen) return;
     trackVisit();
-  }, [phase, lessonOpen]);
+  }, []);
 
   useEffect(() => {
     const media = window.matchMedia(COMPACT_QUERY);
@@ -262,11 +113,6 @@ export default function App() {
     window.addEventListener('mousedown', close);
     return () => window.removeEventListener('mousedown', close);
   }, [startOpen]);
-
-  const raiseWindow = (list: DeskWindow[], id: WindowId) => {
-    const top = Math.max(0, ...list.map((item) => item.z)) + 1;
-    return list.map((item) => (item.id === id ? { ...item, z: top, minimized: false, open: true } : item));
-  };
 
   const openWindow = useCallback((id: WindowId) => {
     if (id === 'nannies') track('open_nannies');
@@ -396,7 +242,6 @@ export default function App() {
   const leaveLesson = useCallback(() => {
     setLessonOpen(false);
     setCallLive(false);
-    setPhase('desk');
     setCompactActive('cabinet');
   }, []);
 
@@ -412,45 +257,10 @@ export default function App() {
     return <HelpPanel />;
   };
 
-  const launchLabel = invitedChat ? 'Войти в чат' : 'Запустить';
-
   if (lessonOpen) {
     return (
       <div className="lesson-shell">
         <CallPanel invite={lessonInvite && !readLessonHost(roomFromLocation() || invitedRoom)} onCallState={onCallState} onLeave={leaveLesson} />
-        <SupportWidget />
-      </div>
-    );
-  }
-
-  if (phase === 'launch') {
-    return (
-      <div className="launch-screen">
-        <div className="launch-card">
-          <p className="launch-kicker">Помощь мамам</p>
-          <h1>{clinic.name}</h1>
-          <p>
-            Мы сами логопеды и сами делаем эту платформу. Нянь и логопедов проверяем. Маме нужен живой человек рядом с
-            ребёнком и на занятии.
-          </p>
-          <p>Запустите рабочий стол: найдите няню или зайдите на занятие с логопедом по видеосвязи. Занятие можно пройти из своего города.</p>
-          {invitedChat && <p className="launch-room">Вас ждут в чате {invitedChat}</p>}
-          <button type="button" className="launch-btn" onClick={() => setPhase('boot')}>
-            {launchLabel}
-          </button>
-        </div>
-        <SupportWidget />
-      </div>
-    );
-  }
-
-  if (phase === 'boot') {
-    return (
-      <div className="boot-screen" aria-live="polite">
-        <p>Загрузка кабинета</p>
-        <div className="boot-bar">
-          <i style={{ width: `${Math.min(boot, 100)}%` }} />
-        </div>
         <SupportWidget />
       </div>
     );

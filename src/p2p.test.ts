@@ -1,6 +1,19 @@
-import { describe, expect, it, vi } from 'vitest';
-import { isCameraError, isUnavailableId, openCamera, peerErrorText } from './p2p';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  currentIceServers,
+  isCameraError,
+  isUnavailableId,
+  openCamera,
+  peerErrorText,
+  prepareIce,
+  resetIceServers,
+} from './p2p';
 import { mockCamera } from './test/media';
+
+afterEach(() => {
+  resetIceServers();
+  vi.unstubAllGlobals();
+});
 
 describe('ошибки созвона', () => {
   it('узнаёт занятый id комнаты', () => {
@@ -30,5 +43,40 @@ describe('ошибки созвона', () => {
       }),
     );
     vi.restoreAllMocks();
+  });
+
+  it('если /api/ice молчит, остаются Google STUN и PeerJS TURN', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockRejectedValue(new Error('offline')),
+    );
+    await prepareIce();
+    const urls = currentIceServers().flatMap((item) => (Array.isArray(item.urls) ? item.urls : [item.urls]));
+    expect(urls.some((url) => url.includes('stun.l.google.com'))).toBe(true);
+    expect(urls.some((url) => url.includes('turn.peerjs.com'))).toBe(true);
+  });
+
+  it('добавляет Cloudflare TURN и не выкидывает PeerJS', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        new Response(
+          JSON.stringify({
+            iceServers: [
+              {
+                urls: 'turn:turn.cloudflare.com:3478?transport=udp',
+                username: 'cf-user',
+                credential: 'cf-pass',
+              },
+            ],
+          }),
+          { status: 200 },
+        ),
+      ),
+    );
+    await prepareIce();
+    const servers = currentIceServers();
+    expect(servers.some((item) => item.username === 'cf-user')).toBe(true);
+    expect(servers.some((item) => String(item.urls).includes('turn.peerjs.com'))).toBe(true);
   });
 });

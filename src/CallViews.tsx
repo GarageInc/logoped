@@ -1,4 +1,5 @@
-import type { FormEvent, ReactNode, RefObject } from 'react';
+import { useEffect, useRef, type FormEvent, type ReactNode, type RefObject } from 'react';
+import { attachStream } from './p2p';
 import { clinic } from './config';
 import { CHAT_INSERT_EMOJI, CHAT_REACTIONS, type ChatMessage } from './chatStore';
 import { ChatCompose, ChatInsertEmoji, ChatLog, ChatReactions } from './ChatWidgets';
@@ -7,6 +8,20 @@ import { LocalOnlyNote } from './LocalOnlyNote';
 import { LessonPractice } from './Practice';
 
 export type CallRole = 'patient' | 'therapist';
+
+export type RemoteTile = {
+  id: string;
+  name: string;
+  stream: MediaStream | null;
+};
+
+function RemoteVideo({ stream }: { stream: MediaStream | null }) {
+  const video = useRef<HTMLVideoElement>(null);
+  useEffect(() => {
+    attachStream(video.current, stream);
+  }, [stream]);
+  return <video ref={video} autoPlay playsInline />;
+}
 
 export function ZoomFallback({
   role,
@@ -102,32 +117,22 @@ export function CallLobby({
         <h1>{invite ? 'Вас ждут на занятии' : 'Созвон с логопедом'}</h1>
         <p className="panel-lead">
           {invite
-            ? 'Напишите имя, проверьте камеру и войдите. Роль и код комнаты уже взяты из ссылки.'
-            : 'Логопед создаёт комнату и копирует ссылку. Ученик открывает ссылку и входит. Камера включается только после проверки.'}
+            ? 'Напишите, как вас зовут, проверьте камеру и войдите.'
+            : role === 'therapist'
+              ? 'Напишите имя, создайте комнату и войдите. Ссылку ученикам можно скопировать после создания.'
+              : 'Напишите имя, вставьте код комнаты из ссылки и войдите.'}
         </p>
-        {!invite && (
-          <div className="choice-row">
-            <label>
-              <input type="radio" name="call-role" checked={role === 'patient'} onChange={() => onRole('patient')} />
-              Я ученик или родитель
-            </label>
-            <label>
-              <input type="radio" name="call-role" checked={role === 'therapist'} onChange={() => onRole('therapist')} />
-              Я логопед
-            </label>
-          </div>
-        )}
         <label className="field">
-          Имя на занятии
+          Как вас зовут
           <input value={name} onChange={(event) => onName(event.target.value)} autoComplete="name" maxLength={40} />
         </label>
-        {!invite && (
+        {!invite && role === 'patient' && (
           <label className="field">
             Код комнаты
             <input
               value={room}
               onChange={(event) => onRoom(event.target.value)}
-              placeholder={role === 'patient' ? 'Код из ссылки логопеда' : 'Создайте комнату'}
+              placeholder="Код из ссылки логопеда"
               maxLength={64}
             />
           </label>
@@ -144,7 +149,7 @@ export function CallLobby({
               Создать комнату
             </button>
           )}
-          {!invite && (
+          {!invite && room.trim() && (
             <button type="button" className="xp-btn" onClick={onCopyInvite}>
               Скопировать ссылку
             </button>
@@ -174,9 +179,20 @@ export function CallLobby({
             В кабинет
           </button>
         </div>
+        {!invite && (
+          <div className="choice-row">
+            <label>
+              <input type="radio" name="call-role" checked={role === 'therapist'} onChange={() => onRole('therapist')} />
+              Я логопед
+            </label>
+            <label>
+              <input type="radio" name="call-role" checked={role === 'patient'} onChange={() => onRole('patient')} />
+              У меня есть код комнаты
+            </label>
+          </div>
+        )}
         {fallback}
         {status && <p className="status-line">{status}</p>}
-        <LocalOnlyNote extra="Камера включается только после проверки. Прямая связь может не пройти в части сетей." />
       </div>
     </div>
   );
@@ -185,7 +201,7 @@ export function CallLobby({
 export function CallStage({
   shared,
   name,
-  remoteName,
+  remotes,
   status,
   messages,
   draft,
@@ -194,7 +210,6 @@ export function CallStage({
   camOn,
   chatOpen,
   practiceOpen,
-  remoteVideo,
   localVideo,
   logRef,
   onDraft,
@@ -211,7 +226,7 @@ export function CallStage({
 }: {
   shared: boolean;
   name: string;
-  remoteName: string;
+  remotes: RemoteTile[];
   status: string;
   messages: ChatMessage[];
   draft: string;
@@ -220,7 +235,6 @@ export function CallStage({
   camOn: boolean;
   chatOpen: boolean;
   practiceOpen: boolean;
-  remoteVideo: RefObject<HTMLVideoElement | null>;
   localVideo: RefObject<HTMLVideoElement | null>;
   logRef: RefObject<HTMLDivElement | null>;
   onDraft: (value: string) => void;
@@ -241,11 +255,20 @@ export function CallStage({
   return (
     <div className={`lesson-live${sideChat ? ' has-chat' : ''}${practiceOpen ? ' has-practice' : ''}`}>
       <div className="lesson-main">
-        <div className="video-grid">
-          <figure>
-            <video ref={remoteVideo} autoPlay playsInline />
-            <figcaption>{remoteName}</figcaption>
-          </figure>
+        <div className={`video-grid${remotes.length > 1 ? ' is-many' : ''}`}>
+          {remotes.length === 0 ? (
+            <figure>
+              <video autoPlay playsInline />
+              <figcaption>Собеседник</figcaption>
+            </figure>
+          ) : (
+            remotes.map((remote) => (
+              <figure key={remote.id}>
+                <RemoteVideo stream={remote.stream} />
+                <figcaption>{remote.name}</figcaption>
+              </figure>
+            ))
+          )}
           <figure className="is-local">
             <video ref={localVideo} autoPlay muted playsInline />
             <figcaption>{name.trim() || 'Вы'}</figcaption>
@@ -264,7 +287,7 @@ export function CallStage({
               extra={
                 shared
                   ? 'История этой комнаты сохраняется. Её увидит тот, кто знает код.'
-                  : 'Сообщения этой комнаты сохраняются в браузере. Собеседник получит их, пока вы оба на связи.'
+                  : 'Сообщения этой комнаты сохраняются в браузере. Их получат те, кто сейчас на занятии.'
               }
             />
             <ChatLog messages={messages} logRef={logRef} />

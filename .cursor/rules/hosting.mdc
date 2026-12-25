@@ -5,10 +5,12 @@ alwaysApply: true
 
 # Хостинг кабинета
 
-Публичный адрес кабинета: https://mamin-kabinet.pages.dev/. Админка: https://mamin-kabinet.pages.dev/admin.
+Публичный адрес кабинета сейчас: https://mamin-kabinet.pages.dev/. Админка: https://mamin-kabinet.pages.dev/admin.
 
-Сборку для Cloudflare Pages делай с базой `/`. В `dist` для Pages не клади верхний `404.html`: иначе `/admin` не откроет кабинет.
+Канонический адрес, Open Graph, sitemap, ссылки занятия и тексты сайта держи на этом URL. Другой хост не подставляй, пока пользователь сам не назовёт новый адрес. Локальный `127.0.0.1` и GitHub Pages публичным адресом не считай.
 
-GitHub Pages оставляй на базе `/logoped/` и не меняй CV на `garageinc.github.io`.
+Сборку для Cloudflare Pages делай с базой `/`. В `dist` для Pages не клади верхний `404.html`: иначе `/admin` не откроет кабинет. Чужой путь закрывает `functions/_middleware.js` ответом 404.
 
-Пример: мама открывает `https://mamin-kabinet.pages.dev/`, команда открывает `https://mamin-kabinet.pages.dev/admin`.
+GitHub Pages `https://garageinc.github.io/logoped/` держи редиректом на публичный адрес. CV на `garageinc.github.io` не меняй.
+
+Пример: мама открывает `https://mamin-kabinet.pages.dev/`, старая ссылка `https://garageinc.github.io/logoped/?room=MamaKabinet-abc12` уходит на тот же query уже на pages.dev.

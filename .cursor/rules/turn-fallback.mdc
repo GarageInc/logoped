@@ -1,0 +1,12 @@
+---
+description: Keep PeerJS TURN and Cloudflare TURN as mutual fallbacks
+alwaysApply: true
+---
+
+# TURN запасной путь
+
+Созвон и чат берут ICE с `/api/ice`. В списке всегда есть STUN и публичный TURN PeerJS. Cloudflare Realtime TURN добавляй, когда сервер выдал короткий ключ.
+
+Если Cloudflare недоступен, занятие идёт через PeerJS. Если PeerJS TURN недоступен, остаётся Cloudflare. Ключи `TURN_KEY_ID` и `TURN_KEY_API_TOKEN` держи на сервере.
+
+Пример: `/api/ice` без ключей Cloudflare всё равно возвращает `turn:eu-0.turn.peerjs.com`.

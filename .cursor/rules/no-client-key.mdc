@@ -1,0 +1,12 @@
+---
+description: Keep the Supabase public key out of the cabinet client build
+alwaysApply: true
+---
+
+# Ключ хранилища не в сборке
+
+Адрес и открытый ключ Supabase держи только на сервере: `SUPABASE_URL` и `SUPABASE_ANON_KEY` в `.env.local` и в секретах Cloudflare Pages. Ключ TURN Cloudflare тоже только на сервере: `TURN_KEY_ID` и `TURN_KEY_API_TOKEN`.
+
+Не клади их в сборку клиента и не называй `VITE_SUPABASE_URL` / `VITE_SUPABASE_ANON_KEY`. Браузер ходит в `/api`. Короткий ICE-список браузер берёт с `/api/ice`.
+
+Пример: после `bun run build` в `dist` нет адреса `supabase.co`, нет открытого ключа и нет `TURN_KEY_API_TOKEN`.

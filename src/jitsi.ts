@@ -25,21 +25,22 @@ export function chatFromLocation() {
   return (params.get('chat') ?? '').trim();
 }
 
+function publicInviteUrl() {
+  return new URL(clinic.publicUrl);
+}
+
 export function inviteLink(room: string) {
-  const url = new URL(window.location.href);
-  url.searchParams.delete('chat');
+  const url = publicInviteUrl();
   url.searchParams.set('room', room);
   return url.toString();
 }
 
 export function chatInviteLink(room: string) {
-  const url = new URL(window.location.href);
+  const url = publicInviteUrl();
   if (room.startsWith('MamaKabinet-')) {
-    url.searchParams.delete('chat');
     url.searchParams.set('room', room);
     return url.toString();
   }
-  url.searchParams.delete('room');
   url.searchParams.set('chat', room);
   return url.toString();
 }

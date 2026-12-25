@@ -1,4 +1,4 @@
-import { AGE_LABEL, SCHEDULE_LABEL, type ChildAge, type Schedule } from './nannies';
+import { AGE_LABEL, KIND_LABEL, SCHEDULE_LABEL, isNannyKind, type ChildAge, type Schedule } from './nannies';
 import { isCabinetChatRoom, isLessonRoom } from './rooms';
 
 const EVENT_LABEL: Record<string, string> = {
@@ -29,6 +29,22 @@ export function agesLabel(ages: string[]) {
 
 export function scheduleLabel(schedule: string[]) {
   return schedule.map((item) => SCHEDULE_LABEL[item as Schedule] ?? item).join(', ');
+}
+
+export function kindLabel(kind: string) {
+  return isNannyKind(kind) ? KIND_LABEL[kind] : KIND_LABEL.nanny;
+}
+
+const REQUEST_STATUS: Record<string, string> = {
+  new: 'Ждёт команду',
+  sent: 'Ушла специалисту',
+  taken: 'Специалист взял',
+  declined: 'Специалист не может',
+  clarify: 'Нужно уточнение',
+};
+
+export function requestStatusLabel(status: string) {
+  return REQUEST_STATUS[status] ?? 'Ждёт команду';
 }
 
 export function roomTitle(room: string) {

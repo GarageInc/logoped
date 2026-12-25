@@ -36,4 +36,13 @@ describe('аналитика', () => {
     expect(payload).toEqual({ visitorKey: expect.any(String), event: 'submit_booking' });
     expect(JSON.stringify(payload)).not.toMatch(/телефон|имя|@/i);
   });
+
+  it('ошибку записи события не глотает молча', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    trackEvent.mockResolvedValue(false);
+    track('open_call');
+    await Promise.resolve();
+    expect(warn).toHaveBeenCalledWith('Событие сайта сейчас не записалось.');
+    warn.mockRestore();
+  });
 });

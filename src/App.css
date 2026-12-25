@@ -391,16 +391,31 @@ a:focus-visible {
   gap: 4px;
   margin: 8px 0;
   font-weight: 700;
+  min-width: 0;
+}
+
+fieldset.field {
+  min-width: 0;
+  max-width: 100%;
 }
 
 .field input,
+.field select,
 .field textarea,
-.notes-panel textarea {
+.notes-panel textarea,
+.chat-compose input,
+.chat-compose textarea {
   width: 100%;
+  max-width: 100%;
+  min-width: 0;
   border: 1px solid #7f9db9;
   padding: 6px;
   background: #fff;
   font-weight: 400;
+}
+
+.field input[type='file'] {
+  padding: 8px;
 }
 
 .choice-row,
@@ -410,6 +425,15 @@ a:focus-visible {
   flex-wrap: wrap;
   gap: 8px;
   margin: 8px 0;
+}
+
+.more-toggle {
+  margin: 8px 0;
+}
+
+.nanny-card-actions .more-toggle,
+.dialog-actions .more-toggle {
+  margin: 0;
 }
 
 .tab-row {
@@ -441,145 +465,6 @@ a:focus-visible {
 .local-only-note {
   margin: 0 0 10px;
   line-height: 1.4;
-}
-
-.chat-panel {
-  min-height: 100%;
-  display: flex;
-  flex-direction: column;
-  padding: 10px;
-}
-
-.chat-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 8px;
-}
-
-.chat-head span {
-  color: #003399;
-}
-
-.chat-log {
-  flex: 1;
-  min-height: 180px;
-  overflow: auto;
-  padding: 8px;
-  background: #fff;
-  border: 1px solid #7f9db9;
-}
-
-.chat-empty {
-  margin: 0;
-  color: #4b5563;
-}
-
-.chat-log article {
-  margin: 0 0 8px;
-  padding: 6px 8px;
-  background: #f4f1e4;
-  border: 1px solid #d4d0c8;
-}
-
-.chat-log article.is-mine {
-  background: #e7f0ff;
-}
-
-.chat-log header {
-  display: flex;
-  justify-content: space-between;
-  gap: 8px;
-  margin-bottom: 4px;
-}
-
-.chat-log p {
-  margin: 0;
-  line-height: 1.4;
-}
-
-.chat-compose {
-  display: grid;
-  grid-template-columns: 1fr auto;
-  gap: 8px;
-  align-items: end;
-  margin-top: 8px;
-}
-
-.chat-compose .field {
-  margin: 0;
-}
-
-.call-panel {
-  min-height: 100%;
-  display: flex;
-  flex-direction: column;
-}
-
-.call-panel.is-live {
-  height: 100%;
-}
-
-.video-grid {
-  position: relative;
-  flex: 1;
-  min-height: 280px;
-  background: #111;
-}
-
-.video-grid figure {
-  margin: 0;
-  height: 100%;
-}
-
-.video-grid video {
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  background: #111;
-}
-
-.video-grid figcaption {
-  position: absolute;
-  left: 8px;
-  bottom: 8px;
-  padding: 2px 6px;
-  background: rgba(0, 0, 0, 0.55);
-  color: #fff;
-}
-
-.video-grid .is-local {
-  position: absolute;
-  right: 10px;
-  bottom: 10px;
-  width: min(220px, 34%);
-  height: auto;
-  border: 2px solid #fff;
-  box-shadow: 2px 2px 8px rgba(0, 0, 0, 0.4);
-}
-
-.video-grid .is-local video {
-  height: 140px;
-}
-
-.video-grid .is-local figcaption {
-  left: 6px;
-  bottom: 6px;
-}
-
-.call-bar {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 8px;
-  background: var(--face);
-  border-top: 1px solid #c8c4b4;
-}
-
-.call-bar span {
-  flex: 1;
 }
 
 .why-list {
@@ -730,11 +615,15 @@ a:focus-visible {
 
 .nanny-card {
   overflow: auto;
+  min-width: 0;
 }
 
 .nanny-card-actions {
   position: sticky;
   bottom: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
   padding: 8px 0;
   background: #fff;
 }
@@ -1124,8 +1013,14 @@ a:focus-visible {
   .mobile-stack .chat-panel,
   .mobile-stack .split,
   .mobile-stack .notes-panel,
-  .mobile-stack .nanny-panel {
+  .mobile-stack .nanny-panel,
+  .mobile-stack .nanny-card {
     padding: 12px;
+    min-width: 0;
+  }
+
+  .mobile-stack .nanny-card {
+    overflow: visible;
   }
 
   .chat-compose {
@@ -1152,289 +1047,6 @@ a:focus-visible {
 
   .video-grid {
     min-height: 360px;
-  }
-}
-
-.chat-panel {
-  position: relative;
-}
-
-.chat-kind {
-  color: #4b5563;
-}
-
-.chat-log {
-  position: relative;
-}
-
-.chat-reactions,
-.chat-emoji-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 8px;
-}
-
-.chat-emoji-btn {
-  min-width: 32px;
-  padding: 4px 6px;
-  border: 1px solid #7f9db9;
-  background: #fff;
-  cursor: pointer;
-  font-size: 16px;
-  line-height: 1;
-}
-
-.chat-emoji-row .chat-emoji-btn {
-  background: var(--face);
-}
-
-.chat-float {
-  position: absolute;
-  right: 12px;
-  bottom: 12px;
-  padding: 4px 8px;
-  font-size: 28px;
-  line-height: 1;
-  background: #ffffe1;
-  border: 1px solid #d4d0c8;
-  pointer-events: none;
-}
-
-@media (max-width: 980px) {
-  .chat-reactions,
-  .chat-emoji-row {
-    margin-top: 10px;
-  }
-}
-
-.call-stage {
-  flex: 1;
-  min-height: 0;
-  display: grid;
-  grid-template-columns: minmax(0, 1.5fr) minmax(220px, 0.9fr);
-}
-
-.call-chat {
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  padding: 8px;
-  background: var(--face);
-  border-left: 1px solid #c8c4b4;
-}
-
-.call-chat .chat-log {
-  min-height: 120px;
-}
-
-.call-react-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 8px;
-}
-
-.call-reaction-float {
-  position: absolute;
-  right: 18%;
-  bottom: 72px;
-  font-size: 42px;
-  line-height: 1;
-  pointer-events: none;
-  animation: call-react-up 1.8s ease-out forwards;
-}
-
-@keyframes call-react-up {
-  from {
-    transform: translateY(12px);
-    opacity: 0;
-  }
-  20% {
-    opacity: 1;
-  }
-  to {
-    transform: translateY(-80px);
-    opacity: 0;
-  }
-}
-
-.call-controls {
-  flex-wrap: wrap;
-}
-
-.call-controls .is-off {
-  background: #f8d0d0;
-}
-
-.call-fallback {
-  padding: 8px 12px 12px;
-  background: #ffffe1;
-  border-top: 1px solid #d4d0c8;
-}
-
-.call-fallback p {
-  margin: 0 0 8px;
-  line-height: 1.4;
-}
-
-.admin-page {
-  min-height: 100vh;
-  padding: 24px 16px 40px;
-  background: #1d6fd0;
-}
-
-.admin-card,
-.admin-shell {
-  max-width: 1080px;
-  margin: 0 auto;
-  padding: 20px;
-  background: #fff;
-  border: 1px solid #003c74;
-}
-
-.admin-card {
-  max-width: 420px;
-}
-
-.admin-kicker {
-  margin: 0 0 6px;
-  color: #003c74;
-}
-
-.admin-card h1,
-.admin-head h1 {
-  margin: 0 0 8px;
-  font-size: 22px;
-}
-
-.admin-head {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
-  align-items: flex-start;
-}
-
-.admin-tabs {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin: 16px 0;
-}
-
-.admin-tabs button,
-.admin-rooms button {
-  border: 1px solid #aca899;
-  background: #ece9d8;
-  padding: 6px 10px;
-}
-
-.admin-tabs button.is-active,
-.admin-rooms button.is-active {
-  background: #fff;
-  border-color: #003c74;
-}
-
-.admin-lead {
-  margin: 0 0 12px;
-  line-height: 1.4;
-}
-
-.admin-tasks {
-  margin: 0 0 16px;
-  padding-left: 18px;
-}
-
-.admin-stats {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
-  gap: 8px;
-}
-
-.admin-stats button {
-  border: 1px solid #aca899;
-  background: #f7f4e8;
-  padding: 10px;
-  text-align: left;
-}
-
-.admin-stats strong {
-  display: block;
-  font-size: 22px;
-}
-
-.admin-list {
-  display: grid;
-  gap: 10px;
-}
-
-.admin-item {
-  border: 1px solid #d4d0c8;
-  padding: 12px;
-  background: #fff;
-}
-
-.admin-item h2 {
-  margin: 0 0 8px;
-  font-size: 16px;
-}
-
-.admin-item p {
-  margin: 0 0 6px;
-}
-
-.admin-table {
-  width: 100%;
-  border-collapse: collapse;
-}
-
-.admin-table th,
-.admin-table td {
-  border-bottom: 1px solid #d4d0c8;
-  padding: 8px 6px;
-  text-align: left;
-  vertical-align: top;
-}
-
-.admin-split {
-  display: grid;
-  grid-template-columns: 240px 1fr;
-  gap: 16px;
-}
-
-.admin-rooms {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-
-.admin-rooms button {
-  width: 100%;
-  text-align: left;
-  margin-bottom: 6px;
-}
-
-.admin-rooms span {
-  display: block;
-  color: #444;
-}
-
-.admin-message {
-  margin: 0 0 10px;
-}
-
-.admin-message p {
-  margin: 4px 0 0;
-}
-
-@media (max-width: 720px) {
-  .admin-split {
-    grid-template-columns: 1fr;
-  }
-
-  .admin-table {
-    display: block;
-    overflow-x: auto;
   }
 }
 
@@ -1519,17 +1131,17 @@ a:focus-visible {
 
   .dialog-actions {
     flex-direction: column;
-    position: sticky;
-    bottom: calc(64px + env(safe-area-inset-bottom));
-    z-index: 3;
+    position: static;
     background: #fff;
     padding: 8px 0;
   }
 
   .dialog-actions .xp-btn,
   .home-cards .xp-btn,
-  .nanny-card-actions .xp-btn {
+  .nanny-card-actions .xp-btn,
+  .more-toggle {
     width: 100%;
+    min-height: 44px;
   }
 
   .nanny-filter-toggle {
@@ -1563,9 +1175,7 @@ a:focus-visible {
   }
 
   .nanny-card-actions {
-    position: sticky;
-    bottom: calc(72px + env(safe-area-inset-bottom));
-    z-index: 4;
+    position: static;
     padding: 8px 0 max(8px, env(safe-area-inset-bottom));
   }
 
@@ -1746,186 +1356,6 @@ a:focus-visible {
   .call-controls .xp-btn {
     min-height: 44px;
     flex: 1 1 140px;
-  }
-
-  .admin-page {
-    padding: max(16px, env(safe-area-inset-top)) 12px max(24px, env(safe-area-inset-bottom));
-  }
-
-  .admin-card,
-  .admin-shell {
-    padding: 16px;
-  }
-
-  .admin-tabs button,
-  .admin-rooms button,
-  .admin-stats button,
-  .admin-card input,
-  .admin-card button {
-    min-height: 44px;
-    font-size: 16px;
-  }
-}
-
-.lesson-shell {
-  min-height: 100dvh;
-  background: #0f3f86;
-  color: var(--text);
-}
-
-.lesson-shell .support {
-  top: max(12px, env(safe-area-inset-top));
-  right: 12px;
-  bottom: auto;
-}
-
-.lesson-join {
-  min-height: 100dvh;
-  display: flex;
-  align-items: flex-start;
-  justify-content: center;
-  padding: max(64px, env(safe-area-inset-top)) 12px max(24px, env(safe-area-inset-bottom));
-}
-
-.lesson-join-card {
-  width: min(520px, 100%);
-  padding: 16px;
-  background: var(--face);
-  border: 3px solid #0831d9;
-  box-shadow: 3px 3px 12px rgba(0, 0, 0, 0.28);
-}
-
-.lesson-preview {
-  margin: 12px 0;
-  background: #111;
-}
-
-.lesson-preview video {
-  display: block;
-  width: 100%;
-  max-height: 280px;
-  object-fit: cover;
-  background: #111;
-}
-
-.lesson-preview p {
-  margin: 0;
-  padding: 8px;
-  background: var(--face);
-}
-
-.lesson-join-actions {
-  flex-wrap: wrap;
-}
-
-.lesson-live {
-  min-height: 100dvh;
-  display: flex;
-  flex-direction: column;
-  background: #111;
-}
-
-.lesson-main {
-  flex: 1;
-  min-height: 0;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-}
-
-.lesson-live.has-chat .lesson-main,
-.lesson-live.has-practice .lesson-main {
-  grid-template-columns: minmax(0, 1fr);
-}
-
-.lesson-live .video-grid {
-  min-height: 280px;
-  height: 100%;
-}
-
-.lesson-status {
-  position: absolute;
-  left: 10px;
-  top: 10px;
-  margin: 0;
-  padding: 4px 8px;
-  background: rgba(0, 0, 0, 0.55);
-  color: #fff;
-}
-
-.lesson-panel {
-  min-height: 0;
-  background: var(--face);
-  padding: 8px;
-  overflow: auto;
-}
-
-.lesson-practice-nav {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-bottom: 8px;
-}
-
-.lesson-bar {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  padding: 8px;
-  padding-bottom: max(8px, env(safe-area-inset-bottom));
-  background: var(--face);
-  border-top: 1px solid #c8c4b4;
-}
-
-.lesson-bar .xp-btn,
-.lesson-join-actions .xp-btn {
-  min-height: 44px;
-}
-
-.lesson-hangup {
-  background: #c75050;
-  color: #fff;
-  font-weight: 700;
-}
-
-@media (min-width: 981px) {
-  .lesson-live.has-chat .lesson-main {
-    grid-template-columns: minmax(0, 1.6fr) minmax(260px, 0.8fr);
-  }
-
-  .lesson-live.has-practice .lesson-main {
-    grid-template-columns: minmax(0, 1.4fr) minmax(240px, 0.7fr);
-  }
-
-  .lesson-live.has-chat.has-practice .lesson-main {
-    grid-template-columns: minmax(0, 1.3fr) minmax(220px, 0.6fr) minmax(240px, 0.7fr);
-  }
-}
-
-@media (max-width: 980px) {
-  .lesson-join .field input {
-    font-size: 16px;
-  }
-
-  .lesson-live .video-grid {
-    min-height: 46dvh;
-  }
-
-  .lesson-panel.is-sheet {
-    position: absolute;
-    left: 0;
-    right: 0;
-    bottom: 64px;
-    max-height: 52dvh;
-    border-top: 2px solid #0831d9;
-    z-index: 3;
-  }
-
-  .lesson-live {
-    position: relative;
-  }
-
-  .lesson-bar .xp-btn {
-    flex: 1 1 30%;
   }
 }
 

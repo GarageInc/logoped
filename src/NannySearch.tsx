@@ -3,25 +3,30 @@ import { track } from './analytics';
 import { useCompact } from './compact';
 import { backendConfigured, fetchCheckedNannies, makeNannyId, submitNanny, submitNannyRequest } from './backend';
 import { LocalOnlyNote } from './LocalOnlyNote';
+import { clinic } from './config';
 import {
   AGE_LABEL,
   DEFAULT_CITY,
   DISTRICTS,
+  KIND_LABEL,
+  LATER_ABOUT,
+  NEED_LABEL,
   SCHEDULE_LABEL,
+  UNSPECIFIED_DISTRICT,
   allNannies,
-  filterNannies,
   isKazanCity,
   savePostedNanny,
-  usesKazanDistricts,
   yearsLabel,
+  type CareNeed,
   type ChildAge,
   type Nanny,
+  type NannyKind,
   type Schedule,
 } from './nannies';
 import { SavedNote } from './SavedNote';
 import { VerifiedBadge } from './VerifiedBadge';
 import { rememberHistory } from './profileStore';
-import { writeLocal } from './storage';
+import { readLocal, writeLocal } from './storage';
 
 function toggleItem<T>(list: T[], item: T) {
   return list.includes(item) ? list.filter((entry) => entry !== item) : [...list, item];
@@ -31,40 +36,40 @@ export function NanniesPanel() {
   const [nannies, setNannies] = useState<Nanny[]>(() => allNannies());
   const [sharedNannies, setSharedNannies] = useState<Nanny[]>([]);
   const shared = backendConfigured();
-  const [query, setQuery] = useState('');
-  const [city, setCity] = useState('');
-  const [district, setDistrict] = useState('');
-  const [age, setAge] = useState<ChildAge | ''>('');
-  const [schedule, setSchedule] = useState<Schedule | ''>('');
-  const [maxRate, setMaxRate] = useState('');
+  const [requestNeed, setRequestNeed] = useState<CareNeed>('sit');
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [tab, setTab] = useState<'search' | 'post'>('search');
+  const [tab, setTab] = useState<'list' | 'post'>('list');
   const [requestName, setRequestName] = useState('');
   const [requestContact, setRequestContact] = useState('');
   const [requestCity, setRequestCity] = useState(DEFAULT_CITY);
   const [requestNote, setRequestNote] = useState('');
+  const [requestMore, setRequestMore] = useState(false);
   const [requestSaved, setRequestSaved] = useState('');
   const [postName, setPostName] = useState('');
   const [postCity, setPostCity] = useState(DEFAULT_CITY);
-  const [postDistrict, setPostDistrict] = useState<string>(DISTRICTS[0]);
+  const [postDistrict, setPostDistrict] = useState(UNSPECIFIED_DISTRICT);
   const [postRate, setPostRate] = useState('450');
   const [postAbout, setPostAbout] = useState('');
   const [postContact, setPostContact] = useState('');
   const [postAges, setPostAges] = useState<ChildAge[]>(['1-3']);
   const [postSchedule, setPostSchedule] = useState<Schedule[]>(['day']);
+  const [postMore, setPostMore] = useState(false);
   const [postSaved, setPostSaved] = useState('');
   const [postCopy, setPostCopy] = useState('');
+  const [savedBind, setSavedBind] = useState(() => readLocal('mama-nanny-bind') || '');
+  const [postKind, setPostKind] = useState<NannyKind>('nanny');
   const compact = useCompact();
-  const [filtersOpen, setFiltersOpen] = useState(false);
   const [detailOpen, setDetailOpen] = useState(false);
-  const cityChoices = Array.from(new Set([DEFAULT_CITY, ...nannies.map((item) => item.city).filter(Boolean)]));
-  const filtered = filterNannies(nannies, { query, city, district, age, schedule, maxRate });
-  const selected = filtered.find((item) => item.id === selectedId) ?? filtered[0] ?? null;
+  const selected = nannies.find((item) => item.id === selectedId) ?? nannies[0] ?? null;
 
   useEffect(() => {
     setRequestSaved('');
+    setRequestMore(false);
     if (selected?.city) setRequestCity(selected.city);
-  }, [selected?.id, selected?.city]);
+    if (selected?.kind === 'therapist') setRequestNeed('lesson');
+    else if (selected?.kind === 'both') setRequestNeed('both');
+    else setRequestNeed('sit');
+  }, [selected?.id, selected?.city, selected?.kind]);
 
   useEffect(() => {
     let alive = true;
@@ -80,19 +85,21 @@ export function NanniesPanel() {
 
   useEffect(() => {
     if (!compact || !detailOpen || !selectedId) return;
-    if (!filtered.some((item) => item.id === selectedId)) setDetailOpen(false);
-  }, [compact, detailOpen, filtered, selectedId]);
+    if (!nannies.some((item) => item.id === selectedId)) setDetailOpen(false);
+  }, [compact, detailOpen, nannies, selectedId]);
 
   const sendRequest = async () => {
     if (!selected) return;
-    if (!requestName.trim() || !requestContact.trim() || !requestCity.trim()) {
-      setRequestSaved('Укажите имя, город и как с вами связаться.');
+    const cityName = requestCity.trim() || DEFAULT_CITY;
+    if (!requestName.trim() || !requestContact.trim()) {
+      setRequestSaved('Укажите имя и как с вами связаться.');
       return;
     }
     const text = [
-      `Няня: ${selected.name}, ${selected.city}, ${selected.district}`,
+      `${KIND_LABEL[selected.kind]}: ${selected.name}, ${selected.city}, ${selected.district}`,
+      `Нужно: ${NEED_LABEL[requestNeed]}`,
       `Мама: ${requestName.trim()}`,
-      `Город: ${requestCity.trim()}`,
+      `Город: ${cityName}`,
       `Контакт: ${requestContact.trim()}`,
       requestNote.trim(),
     ]
@@ -101,7 +108,7 @@ export function NanniesPanel() {
     const localOk = writeLocal(`mama-nanny-request-${selected.id}`, text);
     rememberHistory({
       kind: 'nanny_request',
-      title: `Заявка няне ${selected.name}`,
+      title: `Заявка: ${selected.name}`,
       detail: text,
       ref: selected.id,
     });
@@ -109,15 +116,19 @@ export function NanniesPanel() {
       const sent = await submitNannyRequest({
         nannyId: selected.id,
         nannyName: selected.name,
-        city: requestCity.trim(),
+        city: cityName,
         district: selected.district,
         momName: requestName.trim(),
         contact: requestContact.trim(),
         note: requestNote.trim(),
+        need: requestNeed,
       });
       if (sent) {
         track('submit_nanny_request');
-        setRequestSaved(`${text}\n\nЗаявку отправили команде. Няне её передадут после проверки.`);
+        const status = selected.demo || !selected.checked
+          ? 'Заявку отправили команде. Специалисту её передадут после проверки.'
+          : 'Заявку отправили. Если специалист открыл бота, он ответит там кнопкой. Контакт откроется после ответа Беру. Иначе поможет команда.';
+        setRequestSaved(`${text}\n\n${status}`);
         return;
       }
     }
@@ -133,26 +144,21 @@ export function NanniesPanel() {
     const wasKazan = isKazanCity(postCity);
     const nextKazan = isKazanCity(value);
     setPostCity(value);
-    if (nextKazan && (!wasKazan || !(DISTRICTS as readonly string[]).includes(postDistrict))) {
-      setPostDistrict(DISTRICTS[0]);
+    if (nextKazan && (!wasKazan || (postDistrict !== UNSPECIFIED_DISTRICT && !(DISTRICTS as readonly string[]).includes(postDistrict)))) {
+      setPostDistrict(UNSPECIFIED_DISTRICT);
       return;
     }
-    if (!nextKazan && wasKazan) setPostDistrict('');
+    if (!nextKazan && wasKazan) setPostDistrict(UNSPECIFIED_DISTRICT);
   };
 
   const postNanny = async () => {
     const cityName = postCity.trim() || DEFAULT_CITY;
-    const districtName = postDistrict.trim();
-    if (
-      !postName.trim() ||
-      !postAbout.trim() ||
-      !postContact.trim() ||
-      !cityName ||
-      !districtName ||
-      postAges.length === 0 ||
-      postSchedule.length === 0
-    ) {
-      setPostSaved('Напишите имя, телефон или Telegram, город, район, о себе, возраст детей и график.');
+    const districtName = postDistrict.trim() || UNSPECIFIED_DISTRICT;
+    const about = postAbout.trim() || LATER_ABOUT;
+    const ages = postAges.length ? postAges : (['1-3'] as ChildAge[]);
+    const schedule = postSchedule.length ? postSchedule : (['day'] as Schedule[]);
+    if (!postName.trim() || !postContact.trim()) {
+      setPostSaved('Напишите имя и телефон или Telegram.');
       return;
     }
     const nanny: Nanny = {
@@ -160,24 +166,31 @@ export function NanniesPanel() {
       name: postName.trim(),
       city: cityName,
       district: districtName,
-      ages: postAges,
-      schedule: postSchedule,
+      ages,
+      schedule,
       rate: Math.round(Number(postRate)) || 450,
       experienceYears: 1,
       duties: ['по договорённости'],
-      about: postAbout.trim(),
+      about,
       demo: false,
       checked: false,
+      kind: postKind,
       contact: postContact.trim(),
     };
     const localOk = savePostedNanny(nanny);
     rememberHistory({
       kind: 'nanny_profile',
-      title: `Анкета няни: ${nanny.name}`,
+      title: `Анкета: ${nanny.name}`,
       detail: `${nanny.city}, ${nanny.district}`,
       ref: nanny.id,
     });
-    const remoteOk = shared ? await submitNanny(nanny) : false;
+    const remote = shared ? await submitNanny(nanny) : false;
+    const remoteOk = Boolean(remote);
+    const bindCode = typeof remote === 'string' ? remote : '';
+    if (bindCode) {
+      writeLocal('mama-nanny-bind', bindCode);
+      setSavedBind(bindCode);
+    }
     if (!localOk && !remoteOk) {
       setPostSaved('Не получилось сохранить анкету. Напишите в поддержку.');
       setPostCopy('');
@@ -185,29 +198,34 @@ export function NanniesPanel() {
     }
     track('submit_nanny');
     const text = [
-      `Анкета няни: ${nanny.name}`,
+      `Анкета: ${nanny.name}, ${KIND_LABEL[nanny.kind]}`,
       `Контакт: ${nanny.contact}`,
       `Город: ${nanny.city}`,
       `Район: ${nanny.district}`,
       `Ставка: ${nanny.rate} ₽/час`,
       `Возраст: ${nanny.ages.map((item) => AGE_LABEL[item]).join(', ')}`,
       `График: ${nanny.schedule.map((item) => SCHEDULE_LABEL[item]).join(', ')}`,
+      bindCode ? `Код для бота: ${bindCode}` : '',
       nanny.about,
-    ].join('\n');
+    ]
+      .filter(Boolean)
+      .join('\n');
     setNannies(allNannies(sharedNannies));
     setPostCopy(text);
     setPostSaved(
       remoteOk
-        ? 'Анкету отправили на проверку. В поиск она попадёт после проверки.'
-        : 'Анкету сохранили в этом браузере. В поиск она попадёт после проверки. Чтобы её разобрали, скопируйте текст и пришлите в поддержку.',
+        ? bindCode
+          ? `Анкету отправили на проверку. В список она попадёт после проверки. Чтобы получать заявки в Telegram, откройте бота и пришлите код ${bindCode}.`
+          : 'Анкету отправили на проверку. В список она попадёт после проверки.'
+        : 'Анкету сохранили в этом браузере. В список она попадёт после проверки. Чтобы её разобрали, скопируйте текст и пришлите в поддержку.',
     );
   };
 
   return (
     <div className="nanny-panel">
       <div className="tab-row">
-        <button type="button" className={tab === 'search' ? 'is-active' : ''} onClick={() => setTab('search')}>
-          Найти няню
+        <button type="button" className={tab === 'list' ? 'is-active' : ''} onClick={() => setTab('list')}>
+          Список
         </button>
         <button type="button" className={tab === 'post' ? 'is-active' : ''} onClick={() => setTab('post')}>
           Оставить анкету
@@ -215,12 +233,24 @@ export function NanniesPanel() {
       </div>
       {tab === 'post' ? (
         <div className="panel">
-          <h2>Анкета няни</h2>
+          <h2>Анкета специалиста</h2>
           <p className="panel-lead">
-            Нянь проверяем сами. Анкета в поиск не попадает, пока её не проверят.
-            {shared ? ' Контакт остаётся у команды и в поиске не показывается.' : ' После сохранения пришлите текст в поддержку.'}
+            Сначала имя и как с вами связаться. Остальное можно дописать позже.
+            {shared ? ' Контакт остаётся у команды и в списке не показывается.' : ' После сохранения пришлите текст в поддержку.'}
+            {' '}
+            Анкету можно оставить и в Telegram: {clinic.careBot.label}.
           </p>
           <LocalOnlyNote extra={shared ? 'Другие посетители эту анкету не увидят, пока её не проверят.' : 'Другие посетители эту анкету не увидят.'} />
+          <label className="field">
+            Кто вы
+            <select value={postKind} onChange={(event) => setPostKind(event.target.value as NannyKind)}>
+              {(Object.keys(KIND_LABEL) as NannyKind[]).map((item) => (
+                <option key={item} value={item}>
+                  {KIND_LABEL[item]}
+                </option>
+              ))}
+            </select>
+          </label>
           <label className="field">
             Имя
             <input value={postName} onChange={(event) => setPostName(event.target.value)} autoComplete="name" />
@@ -229,156 +259,87 @@ export function NanniesPanel() {
             Телефон или Telegram
             <input value={postContact} onChange={(event) => setPostContact(event.target.value)} autoComplete="tel" />
           </label>
-          <label className="field">
-            Город
-            <input value={postCity} onChange={(event) => changePostCity(event.target.value)} maxLength={80} />
-          </label>
-          <label className="field">
-            Район
-            {isKazanCity(postCity) ? (
-              <select value={postDistrict} onChange={(event) => setPostDistrict(event.target.value)}>
-                {DISTRICTS.map((item) => (
-                  <option key={item}>{item}</option>
+          {postMore && (
+            <>
+              <label className="field">
+                Город
+                <input value={postCity} onChange={(event) => changePostCity(event.target.value)} maxLength={80} />
+              </label>
+              <label className="field">
+                Район
+                {isKazanCity(postCity) ? (
+                  <select value={postDistrict} onChange={(event) => setPostDistrict(event.target.value)}>
+                    <option value={UNSPECIFIED_DISTRICT}>{UNSPECIFIED_DISTRICT}</option>
+                    {DISTRICTS.map((item) => (
+                      <option key={item}>{item}</option>
+                    ))}
+                  </select>
+                ) : (
+                  <input value={postDistrict} onChange={(event) => setPostDistrict(event.target.value)} maxLength={40} />
+                )}
+              </label>
+              <label className="field">
+                Ставка, ₽/час
+                <input value={postRate} onChange={(event) => setPostRate(event.target.value)} inputMode="numeric" />
+              </label>
+              <fieldset className="field">
+                <legend>Возраст детей</legend>
+                {(Object.keys(AGE_LABEL) as ChildAge[]).map((item) => (
+                  <label key={item}>
+                    <input
+                      type="checkbox"
+                      checked={postAges.includes(item)}
+                      onChange={() => setPostAges((current) => toggleItem(current, item))}
+                    />
+                    {AGE_LABEL[item]}
+                  </label>
                 ))}
-              </select>
-            ) : (
-              <input value={postDistrict} onChange={(event) => setPostDistrict(event.target.value)} maxLength={40} />
-            )}
-          </label>
-          <label className="field">
-            Ставка, ₽/час
-            <input value={postRate} onChange={(event) => setPostRate(event.target.value)} inputMode="numeric" />
-          </label>
-          <fieldset className="field">
-            <legend>Возраст детей</legend>
-            {(Object.keys(AGE_LABEL) as ChildAge[]).map((item) => (
-              <label key={item}>
-                <input
-                  type="checkbox"
-                  checked={postAges.includes(item)}
-                  onChange={() => setPostAges((current) => toggleItem(current, item))}
-                />
-                {AGE_LABEL[item]}
+              </fieldset>
+              <fieldset className="field">
+                <legend>График</legend>
+                {(Object.keys(SCHEDULE_LABEL) as Schedule[]).map((item) => (
+                  <label key={item}>
+                    <input
+                      type="checkbox"
+                      checked={postSchedule.includes(item)}
+                      onChange={() => setPostSchedule((current) => toggleItem(current, item))}
+                    />
+                    {SCHEDULE_LABEL[item]}
+                  </label>
+                ))}
+              </fieldset>
+              <label className="field">
+                О себе
+                <textarea value={postAbout} onChange={(event) => setPostAbout(event.target.value)} rows={4} />
               </label>
-            ))}
-          </fieldset>
-          <fieldset className="field">
-            <legend>График</legend>
-            {(Object.keys(SCHEDULE_LABEL) as Schedule[]).map((item) => (
-              <label key={item}>
-                <input
-                  type="checkbox"
-                  checked={postSchedule.includes(item)}
-                  onChange={() => setPostSchedule((current) => toggleItem(current, item))}
-                />
-                {SCHEDULE_LABEL[item]}
-              </label>
-            ))}
-          </fieldset>
-          <label className="field">
-            О себе
-            <textarea value={postAbout} onChange={(event) => setPostAbout(event.target.value)} rows={4} />
-          </label>
+            </>
+          )}
           <div className="nanny-card-actions">
+            <button type="button" className="xp-btn more-toggle" onClick={() => setPostMore((value) => !value)}>
+              {postMore ? 'Скрыть остальное' : 'Остальное можно заполнить позже'}
+            </button>
             <button type="button" className="xp-btn is-primary" onClick={() => void postNanny()}>
               {shared ? 'Отправить анкету' : 'Сохранить анкету'}
             </button>
           </div>
+          {savedBind && !postSaved ? <p className="status-line">Код для бота: {savedBind}. Его можно прислать в Telegram, чтобы получать заявки.</p> : null}
           {postSaved && <p className="status-line">{postSaved}</p>}
           <SavedNote text={postCopy} canCopy={Boolean(postCopy)} copyLabel="Скопировать анкету" />
         </div>
       ) : (
         <>
           {!(compact && detailOpen) && (
-            <p className="nanny-note">Нянь проверяем до знакомства с семьёй.</p>
-          )}
-          {compact && !detailOpen && (
-            <div className="nanny-filter-toggle">
-              <button type="button" className="xp-btn" onClick={() => setFiltersOpen((value) => !value)}>
-                {filtersOpen ? 'Скрыть фильтры' : 'Фильтры'}
-              </button>
-            </div>
-          )}
-          {!(compact && detailOpen) && (
-          <div className="nanny-filters">
-            <label className="filter-field">
-              Поиск
-              <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Имя, город, район, навык" />
-            </label>
-            {(!compact || filtersOpen) && (
-            <>
-            <label className="filter-field filter-city nanny-filter-extra">
-              Город
-              <input
-                value={city}
-                onChange={(event) => {
-                  const next = event.target.value;
-                  const wasKazan = usesKazanDistricts(city);
-                  const nextKazan = usesKazanDistricts(next);
-                  setCity(next);
-                  if (wasKazan !== nextKazan) setDistrict('');
-                }}
-                list="nanny-city-list"
-                placeholder="Все города"
-                maxLength={80}
-              />
-              <datalist id="nanny-city-list">
-                {cityChoices.map((item) => (
-                  <option key={item} value={item} />
-                ))}
-              </datalist>
-            </label>
-            <label className="filter-field filter-district nanny-filter-extra">
-              Район
-              {usesKazanDistricts(city) ? (
-                <select value={district} onChange={(event) => setDistrict(event.target.value)}>
-                  <option value="">Все районы</option>
-                  {DISTRICTS.map((item) => (
-                    <option key={item}>{item}</option>
-                  ))}
-                </select>
-              ) : (
-                <input value={district} onChange={(event) => setDistrict(event.target.value)} placeholder="Район" maxLength={40} />
-              )}
-            </label>
-            <label className="filter-field nanny-filter-extra">
-              Возраст
-              <select value={age} onChange={(event) => setAge(event.target.value as ChildAge | '')}>
-                <option value="">Любой возраст</option>
-                {(Object.keys(AGE_LABEL) as ChildAge[]).map((item) => (
-                  <option key={item} value={item}>
-                    {AGE_LABEL[item]}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="filter-field nanny-filter-extra">
-              График
-              <select value={schedule} onChange={(event) => setSchedule(event.target.value as Schedule | '')}>
-                <option value="">Любой график</option>
-                {(Object.keys(SCHEDULE_LABEL) as Schedule[]).map((item) => (
-                  <option key={item} value={item}>
-                    {SCHEDULE_LABEL[item]}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="filter-field nanny-filter-extra">
-              Ставка до, ₽
-              <input
-                value={maxRate}
-                onChange={(event) => setMaxRate(event.target.value)}
-                placeholder="Например 500"
-                inputMode="numeric"
-              />
-            </label>
-            </>
-            )}
-          </div>
+            <p className="nanny-note">
+              В списке все анкеты. Нянь и логопедов проверяем до знакомства с семьёй. Заявку и анкету можно оставить в Telegram:{' '}
+              <a href={clinic.careBot.url} target="_blank" rel="noreferrer">
+                {clinic.careBot.label}
+              </a>
+              .
+            </p>
           )}
           <div className={`nanny-split${compact && detailOpen ? ' is-detail' : ''}${compact && !detailOpen ? ' is-list' : ''}`}>
             <ul className="nanny-list">
-              {filtered.map((nanny) => (
+              {nannies.map((nanny) => (
                 <li key={nanny.id}>
                   <button
                     type="button"
@@ -392,12 +353,12 @@ export function NanniesPanel() {
                     <strong>{nanny.name}</strong>
                     <VerifiedBadge checked={nanny.checked} demo={nanny.demo} />
                     <span>
-                      {nanny.city}, {nanny.district} · {nanny.rate} ₽/час
+                      {KIND_LABEL[nanny.kind]} · {nanny.city}, {nanny.district} · {nanny.rate} ₽/час
                     </span>
                   </button>
                 </li>
               ))}
-              {filtered.length === 0 && <li className="nanny-empty">По этим условиям никого нет. Смягчите фильтр.</li>}
+              {nannies.length === 0 && <li className="nanny-empty">Пока в списке никого нет.</li>}
             </ul>
             {selected && (!compact || detailOpen) && (
               <div className="panel nanny-card">
@@ -408,7 +369,7 @@ export function NanniesPanel() {
                 )}
                 <h2>{selected.name}</h2>
                 <p className="panel-role">
-                  {selected.district}, {selected.city}
+                  {KIND_LABEL[selected.kind]} · {selected.district}, {selected.city}
                 </p>
                 <VerifiedBadge checked={selected.checked} demo={selected.demo} />
                 <p>{selected.about}</p>
@@ -421,8 +382,10 @@ export function NanniesPanel() {
                 <LocalOnlyNote
                   extra={
                     shared
-                      ? 'Заявку увидит команда. Няне её передадут после проверки.'
-                      : 'Няня не увидит заявку, пока вы сами не пришлёте текст в поддержку. Имя и контакт остаются в этом браузере.'
+                      ? selected.demo
+                        ? 'Это пример анкеты. Заявку увидит команда.'
+                        : 'Заявку получит специалист в Telegram, если он открыл бота. Контакт родителя откроется после кнопки Беру. Иначе поможет команда.'
+                      : 'Специалист не увидит заявку, пока вы сами не пришлёте текст в поддержку. Имя и контакт остаются в этом браузере.'
                   }
                 />
                 <label className="field">
@@ -443,22 +406,39 @@ export function NanniesPanel() {
                     maxLength={80}
                   />
                 </label>
-                <label className="field">
-                  Город
-                  <input value={requestCity} onChange={(event) => setRequestCity(event.target.value)} maxLength={80} />
-                </label>
-                <label className="field">
-                  Когда нужна помощь
-                  <textarea value={requestNote} onChange={(event) => setRequestNote(event.target.value)} rows={3} />
-                </label>
+                {requestMore && (
+                  <>
+                    <label className="field">
+                      Город
+                      <input value={requestCity} onChange={(event) => setRequestCity(event.target.value)} maxLength={80} />
+                    </label>
+                    <label className="field">
+                      Какая помощь нужна
+                      <select value={requestNeed} onChange={(event) => setRequestNeed(event.target.value as CareNeed)}>
+                        {(Object.keys(NEED_LABEL) as CareNeed[]).map((item) => (
+                          <option key={item} value={item}>
+                            {NEED_LABEL[item]}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="field">
+                      Когда нужна помощь
+                      <textarea value={requestNote} onChange={(event) => setRequestNote(event.target.value)} rows={3} />
+                    </label>
+                  </>
+                )}
                 <div className="nanny-card-actions">
+                  <button type="button" className="xp-btn more-toggle" onClick={() => setRequestMore((value) => !value)}>
+                    {requestMore ? 'Скрыть остальное' : 'Остальное можно заполнить позже'}
+                  </button>
                   <button type="button" className="xp-btn is-primary" onClick={() => void sendRequest()}>
                     {shared ? 'Отправить заявку' : 'Сохранить текст заявки'}
                   </button>
                 </div>
                 <SavedNote
                   text={requestSaved}
-                  canCopy={requestSaved.includes('Контакт:') && !requestSaved.includes('Заявку отправили команде')}
+                  canCopy={requestSaved.includes('Контакт:') && !requestSaved.includes('Заявку отправили')}
                 />
               </div>
             )}

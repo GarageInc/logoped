@@ -24,6 +24,16 @@ vi.mock('./analytics', () => ({
   trackVisit: vi.fn(),
 }));
 
+vi.mock('./accountApi', () => ({
+  accountsConfigured: () => false,
+  currentAccount: vi.fn().mockResolvedValue(null),
+  loadCloudCabinet: vi.fn().mockResolvedValue(null),
+  saveCloudCabinet: vi.fn().mockResolvedValue(true),
+  signInAccount: vi.fn(),
+  signUpAccount: vi.fn(),
+  signOutAccount: vi.fn(),
+}));
+
 const { default: App } = await import('./App');
 
 const desktopMatchMedia = window.matchMedia;
@@ -35,12 +45,15 @@ afterEach(() => {
 });
 
 describe('запуск кабинета', () => {
-  it('на старте видно, зачем сервис, и есть поддержка', async () => {
+  it('при входе сразу открывается кабинет, без кнопки запуска', async () => {
     const user = userEvent.setup();
     render(<App />);
+    expect(screen.queryByRole('button', { name: 'Запустить' })).not.toBeInTheDocument();
+    expect(screen.queryByText('Загрузка кабинета')).not.toBeInTheDocument();
     expect(screen.getByText('Помощь мамам')).toBeInTheDocument();
     expect(screen.getByText(/Мы сами логопеды/)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Запустить' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Найти помощь' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Пуск' })).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Поддержка и предложения' }));
     expect(screen.getByRole('link', { name: /Telegram/ })).toHaveAttribute('href', 'https://t.me/idea_elina');
     expect(screen.getByRole('link', { name: /Instagram/ })).toHaveAttribute(
@@ -53,17 +66,18 @@ describe('запуск кабинета', () => {
     window.history.replaceState({}, '', '/?room=MamaKabinet-abc12');
     render(<App />);
     expect(screen.getByRole('heading', { name: 'Вас ждут на занятии' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Как вас зовут')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Проверить камеру' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Запустить' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Пуск' })).not.toBeInTheDocument();
     expect(screen.queryByLabelText('Я логопед')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Код комнаты')).not.toBeInTheDocument();
   });
 
   it('после входа с рабочего стола созвон открывается отдельным экраном', async () => {
     const user = userEvent.setup();
     render(<App />);
-    await user.click(screen.getByRole('button', { name: 'Запустить' }));
-    expect(await screen.findByRole('button', { name: 'Открыть созвон' }, { timeout: 2000 })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Открыть созвон' })).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Открыть созвон' }));
     expect(screen.getByRole('heading', { name: 'Созвон с логопедом' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Пуск' })).not.toBeInTheDocument();
@@ -71,19 +85,18 @@ describe('запуск кабинета', () => {
     expect(screen.getByRole('button', { name: 'Пуск' })).toBeInTheDocument();
   });
 
-  it('ссылка чата просит войти в чат', () => {
+  it('ссылка чата сразу открывает чат', () => {
     window.history.replaceState({}, '', '/?chat=MamaChat-abc12');
     render(<App />);
-    expect(screen.getByText('Вас ждут в чате MamaChat-abc12')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Запустить' })).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Чат на сайте' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Код комнаты')).toHaveValue('MamaChat-abc12');
     expect(screen.getByRole('button', { name: 'Войти в чат' })).toBeInTheDocument();
   });
 
-  it('после запуска открывается стол с двумя дверями', async () => {
-    const user = userEvent.setup();
+  it('при входе открывается стол с двумя дверями', () => {
     render(<App />);
-    await user.click(screen.getByRole('button', { name: 'Запустить' }));
-    expect(screen.getByText('Загрузка кабинета')).toBeInTheDocument();
-    expect(await screen.findByRole('button', { name: 'Найти няню' }, { timeout: 2000 })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Найти помощь' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Открыть созвон' })).toBeInTheDocument();
   });
 
@@ -101,8 +114,8 @@ describe('запуск кабинета', () => {
       })) as typeof window.matchMedia;
     const user = userEvent.setup();
     render(<App />);
-    await user.click(screen.getByRole('button', { name: 'Запустить' }));
-    expect(await screen.findByRole('navigation', { name: 'Главные программы' }, { timeout: 2000 })).toBeInTheDocument();
+    expect(screen.getByRole('navigation', { name: 'Главные программы' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Запустить' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Пуск' })).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Няни' }));
     expect(await screen.findByRole('button', { name: /Анна/ })).toBeInTheDocument();
@@ -132,8 +145,7 @@ describe('запуск кабинета', () => {
     localStorage.setItem('logoped-notes', 'Задание: звук Р');
     const user = userEvent.setup();
     render(<App />);
-    await user.click(screen.getByRole('button', { name: 'Запустить' }));
-    expect(await screen.findByRole('navigation', { name: 'Главные программы' }, { timeout: 2000 })).toBeInTheDocument();
+    expect(screen.getByRole('navigation', { name: 'Главные программы' })).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Ещё' }));
     await user.click(screen.getByRole('button', { name: 'Моё' }));
     const panel = document.getElementById('mobile-profile');
@@ -145,8 +157,7 @@ describe('запуск кабинета', () => {
   it('личный кабинет открывается с рабочего стола и хранит карточку в браузере', async () => {
     const user = userEvent.setup();
     render(<App />);
-    await user.click(screen.getByRole('button', { name: 'Запустить' }));
-    expect(await screen.findByRole('button', { name: 'Моё' }, { timeout: 2000 })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Моё' })).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Моё' }));
     expect(screen.getByRole('heading', { name: 'Личный кабинет' })).toBeInTheDocument();
     await user.type(screen.getByLabelText('Имя'), 'Мама');

@@ -1,0 +1,179 @@
+.admin-page {
+  min-height: 100vh;
+  padding: 24px 16px 40px;
+  background: #1d6fd0;
+}
+
+.admin-card,
+.admin-shell {
+  max-width: 1080px;
+  margin: 0 auto;
+  padding: 20px;
+  background: #fff;
+  border: 1px solid #003c74;
+}
+
+.admin-card {
+  max-width: 420px;
+}
+
+.admin-kicker {
+  margin: 0 0 6px;
+  color: #003c74;
+}
+
+.admin-card h1,
+.admin-head h1 {
+  margin: 0 0 8px;
+  font-size: 22px;
+}
+
+.admin-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: flex-start;
+}
+
+.admin-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 16px 0;
+}
+
+.admin-tabs button,
+.admin-rooms button {
+  border: 1px solid #aca899;
+  background: #ece9d8;
+  padding: 6px 10px;
+}
+
+.admin-tabs button.is-active,
+.admin-rooms button.is-active {
+  background: #fff;
+  border-color: #003c74;
+}
+
+.admin-lead {
+  margin: 0 0 12px;
+  line-height: 1.4;
+}
+
+.admin-tasks {
+  margin: 0 0 16px;
+  padding-left: 18px;
+}
+
+.admin-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 8px;
+}
+
+.admin-stats button {
+  border: 1px solid #aca899;
+  background: #f7f4e8;
+  padding: 10px;
+  text-align: left;
+}
+
+.admin-stats strong {
+  display: block;
+  font-size: 22px;
+}
+
+.admin-list {
+  display: grid;
+  gap: 10px;
+}
+
+.admin-item {
+  border: 1px solid #d4d0c8;
+  padding: 12px;
+  background: #fff;
+}
+
+.admin-item h2 {
+  margin: 0 0 8px;
+  font-size: 16px;
+}
+
+.admin-item p {
+  margin: 0 0 6px;
+}
+
+.admin-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.admin-table th,
+.admin-table td {
+  border-bottom: 1px solid #d4d0c8;
+  padding: 8px 6px;
+  text-align: left;
+  vertical-align: top;
+}
+
+.admin-split {
+  display: grid;
+  grid-template-columns: 240px 1fr;
+  gap: 16px;
+}
+
+.admin-rooms {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.admin-rooms button {
+  width: 100%;
+  text-align: left;
+  margin-bottom: 6px;
+}
+
+.admin-rooms span {
+  display: block;
+  color: #444;
+}
+
+.admin-message {
+  margin: 0 0 10px;
+}
+
+.admin-message p {
+  margin: 4px 0 0;
+}
+
+@media (max-width: 720px) {
+  .admin-split {
+    grid-template-columns: 1fr;
+  }
+
+  .admin-table {
+    display: block;
+    overflow-x: auto;
+  }
+}
+
+@media (max-width: 980px) {
+  .admin-page {
+    padding: max(16px, env(safe-area-inset-top)) 12px max(24px, env(safe-area-inset-bottom));
+  }
+
+  .admin-card,
+  .admin-shell {
+    padding: 16px;
+  }
+
+  .admin-tabs button,
+  .admin-rooms button,
+  .admin-stats button,
+  .admin-card input,
+  .admin-card button {
+    min-height: 44px;
+    font-size: 16px;
+  }
+}

@@ -33,11 +33,16 @@ export type ProfileSnapshot = {
   events: HistoryEvent[];
 };
 
-export type ProfileMigration = {
-  ok: false;
-  reason: 'accounts-not-ready';
-  snapshot: ProfileSnapshot;
-};
+export type ProfileMigration =
+  | {
+      ok: false;
+      reason: 'not-signed-in';
+      snapshot: ProfileSnapshot;
+    }
+  | {
+      ok: true;
+      snapshot: ProfileSnapshot;
+    };
 
 const HISTORY_LIMIT = 300;
 
@@ -95,6 +100,10 @@ function isHistoryEvent(value: unknown): value is HistoryEvent {
     Number.isFinite(item.at) &&
     (item.ref === undefined || (typeof item.ref === 'string' && item.ref.length <= 80))
   );
+}
+
+export function isProfileSnapshot(value: unknown): value is ProfileSnapshot {
+  return isSnapshot(value);
 }
 
 function isSnapshot(value: unknown): value is ProfileSnapshot {
@@ -216,7 +225,7 @@ export function syncLegacyHistory(snapshot = readSnapshot()) {
     events = upsertEvent(events, {
       id: `legacy-nanny-${nanny.id}`.slice(0, 64),
       kind: 'nanny_profile',
-      title: `Анкета няни: ${nanny.name}`,
+      title: `Анкета: ${nanny.name}`,
       detail: `${nanny.city}, ${nanny.district}`,
       at: snapshot.updatedAt,
       ref: nanny.id,
@@ -322,10 +331,54 @@ export function importProfileJson(raw: string) {
   }
 }
 
-export function migrateProfileToAccount(_accountId: string): ProfileMigration {
-  return {
-    ok: false,
-    reason: 'accounts-not-ready',
-    snapshot: loadProfile(),
+export function migrateProfileToAccount(accountId: string): ProfileMigration {
+  const snapshot = loadProfile();
+  if (!accountId.trim()) {
+    return { ok: false, reason: 'not-signed-in', snapshot };
+  }
+  return { ok: true, snapshot };
+}
+
+function eventKey(item: HistoryEvent) {
+  return item.ref ? `${item.kind}:${item.ref}` : item.id;
+}
+
+export function mergeHistoryEvents(left: HistoryEvent[], right: HistoryEvent[]) {
+  const merged = new Map<string, HistoryEvent>();
+  for (const item of [...left, ...right]) {
+    const key = eventKey(item);
+    const current = merged.get(key);
+    if (!current || item.at >= current.at) merged.set(key, item);
+  }
+  return [...merged.values()].sort((a, b) => b.at - a.at).slice(0, HISTORY_LIMIT);
+}
+
+function snapshotBlank(snapshot: ProfileSnapshot) {
+  return (
+    !snapshot.profile.name.trim() &&
+    !snapshot.profile.city.trim() &&
+    !snapshot.profile.contact.trim() &&
+    snapshot.events.length === 0
+  );
+}
+
+export function mergeAccountSnapshot(remote: ProfileSnapshot | null) {
+  const local = loadProfile();
+  if (!remote || !isSnapshot(remote)) return local;
+  const newer =
+    snapshotBlank(local) && !snapshotBlank(remote)
+      ? remote
+      : snapshotBlank(remote)
+        ? local
+        : remote.updatedAt > local.updatedAt
+          ? remote
+          : local;
+  const next = {
+    ...newer,
+    profileId: local.profileId,
+    events: mergeHistoryEvents(local.events, remote.events),
+    updatedAt: Math.max(local.updatedAt, remote.updatedAt),
   };
+  writeSnapshot(next);
+  return next;
 }

@@ -18,6 +18,7 @@ const emptyFilters: NannyFilters = {
   age: '',
   schedule: '',
   maxRate: '',
+  need: '',
 };
 
 function nanny(partial: Partial<Nanny> & Pick<Nanny, 'id' | 'name'>): Nanny {
@@ -32,6 +33,7 @@ function nanny(partial: Partial<Nanny> & Pick<Nanny, 'id' | 'name'>): Nanny {
     about: 'спокойно',
     demo: false,
     checked: true,
+    kind: 'nanny',
     ...partial,
   };
 }
@@ -60,6 +62,16 @@ describe('фильтр нянь', () => {
       nanny({ id: '2', name: 'Ольга', city: 'Москва', district: 'Тверской' }),
     ];
     expect(filterNannies(list, { ...emptyFilters, city: 'Москва', district: 'хамов' }).map((item) => item.id)).toEqual(['1']);
+  });
+
+  it('фильтр задачи оставляет няню-логопеда для занятия', () => {
+    const list = [
+      nanny({ id: '1', name: 'Анна', kind: 'nanny' }),
+      nanny({ id: '2', name: 'Ирина', kind: 'therapist' }),
+      nanny({ id: '3', name: 'Ольга', kind: 'both' }),
+    ];
+    expect(filterNannies(list, { ...emptyFilters, need: 'lesson' }).map((item) => item.id)).toEqual(['2', '3']);
+    expect(filterNannies(list, { ...emptyFilters, need: 'both' }).map((item) => item.id)).toEqual(['3']);
   });
 
   it('фильтрует возраст, график, ставку и поиск по тексту', () => {

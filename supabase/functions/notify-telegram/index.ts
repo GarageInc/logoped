@@ -54,6 +54,7 @@ Deno.serve(async (req) => {
     return json({ ok: false }, 400);
   }
 
+  if (body.event === 'visit_return') return json({ ok: true, skipped: true });
   const text = alertText(body);
   const results = await Promise.all(
     chats.map(async (chatId) => {

@@ -54,16 +54,19 @@ describe('панель нянь', () => {
     render(<NanniesPanel />);
     expect(await screen.findByRole('heading', { name: 'Анна' })).toBeInTheDocument();
     expect(screen.getAllByText('пример анкеты').length).toBeGreaterThan(0);
-    expect(screen.queryByText(/@/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/tg:@/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/телефон няни/i)).not.toBeInTheDocument();
   });
 
-  it('фильтр по району оставляет нужную анкету', async () => {
-    const user = userEvent.setup();
+  it('показывает весь список без поиска', async () => {
     render(<NanniesPanel />);
-    await screen.findByRole('heading', { name: 'Анна' });
-    await user.selectOptions(screen.getByLabelText('Район'), 'Советский');
-    expect(screen.getByRole('heading', { name: 'Мария' })).toBeInTheDocument();
-    expect(screen.queryByRole('heading', { name: 'Анна' })).not.toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Анна' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Мария/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Ольга/ })).toBeInTheDocument();
+    expect(screen.queryByLabelText('Поиск')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Что нужно')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Район')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Фильтры' })).not.toBeInTheDocument();
   });
 
   it('заявка без контакта не сохраняется', async () => {
@@ -72,7 +75,7 @@ describe('панель нянь', () => {
     await screen.findByRole('heading', { name: 'Анна' });
     await user.type(screen.getByLabelText('Ваше имя'), 'Мама');
     await user.click(screen.getByRole('button', { name: 'Сохранить текст заявки' }));
-    expect(screen.getByText('Укажите имя, город и как с вами связаться.')).toBeInTheDocument();
+    expect(screen.getByText('Укажите имя и как с вами связаться.')).toBeInTheDocument();
     expect(localStorage.getItem('mama-nanny-request-demo-anna')).toBeNull();
   });
 
@@ -101,24 +104,57 @@ describe('панель нянь', () => {
       expect.objectContaining({ nannyId: 'demo-anna', city: 'Казань', contact: 'tg:@mama' }),
     );
     expect(await screen.findByText(/Заявку отправили команде/)).toBeInTheDocument();
-    expect(screen.queryByText(/няня уже получила/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/специалист уже получил/i)).not.toBeInTheDocument();
   });
 
-  it('новая анкета не появляется в поиске', async () => {
+  it('в списке сразу видны няня и няня-логопед', async () => {
+    const user = userEvent.setup();
+    render(<NanniesPanel />);
+    await screen.findByRole('heading', { name: 'Анна' });
+    expect(screen.getAllByText(/Няня-логопед/).length).toBeGreaterThan(0);
+    await user.click(screen.getByRole('button', { name: /Ольга/ }));
+    expect(screen.getByRole('heading', { name: 'Ольга' })).toBeInTheDocument();
+  });
+
+  it('на карточке есть ссылка на бота', async () => {
+    render(<NanniesPanel />);
+    expect(await screen.findByRole('link', { name: '@mamin_kabinet_bot' })).toHaveAttribute(
+      'href',
+      'https://t.me/mamin_kabinet_bot',
+    );
+  });
+
+  it('после анкеты в облаке показывает код для бота', async () => {
+    shared.value = true;
+    submitNanny.mockResolvedValue('МК-TEST01');
+    const user = userEvent.setup();
+    render(<NanniesPanel />);
+    await screen.findByRole('heading', { name: 'Анна' });
+    await user.click(screen.getByRole('button', { name: 'Оставить анкету' }));
+    expect(screen.queryByLabelText('О себе')).not.toBeInTheDocument();
+    await user.type(screen.getByLabelText('Имя'), 'Светлана');
+    await user.type(screen.getByLabelText('Телефон или Telegram'), 'tg:@nanny');
+    await user.click(screen.getByRole('button', { name: 'Отправить анкету' }));
+    expect(await screen.findByText(/пришлите код МК-TEST01/)).toBeInTheDocument();
+    expect(screen.getByText(/Код для бота: МК-TEST01/)).toBeInTheDocument();
+  });
+
+  it('новая анкета не появляется в списке', async () => {
     const user = userEvent.setup();
     render(<NanniesPanel />);
     await screen.findByRole('heading', { name: 'Анна' });
     await user.click(screen.getByRole('button', { name: 'Оставить анкету' }));
     await user.type(screen.getByLabelText('Имя'), 'Светлана');
     await user.type(screen.getByLabelText('Телефон или Telegram'), 'tg:@nanny');
-    await user.type(screen.getByLabelText('О себе'), 'Сижу с детьми после сада.');
     await user.click(screen.getByRole('button', { name: 'Сохранить анкету' }));
-    expect(await screen.findByText(/В поиск она попадёт после проверки/)).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Найти няню' }));
+    expect(await screen.findByText(/В список она попадёт после проверки/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Список' }));
     expect(screen.queryByRole('heading', { name: 'Светлана' })).not.toBeInTheDocument();
     expect(JSON.parse(localStorage.getItem('mama-nannies') ?? '[]')[0]).toMatchObject({
       name: 'Светлана',
       checked: false,
+      district: 'Не указан',
+      about: 'Позже дополню',
     });
   });
 
@@ -138,6 +174,7 @@ describe('панель нянь', () => {
         about: 'проверена',
         demo: false,
         checked: true,
+        kind: 'both',
       },
     ]);
     render(<NanniesPanel />);
@@ -151,10 +188,9 @@ describe('панель нянь', () => {
     const user = userEvent.setup();
     render(<NanniesPanel />);
     expect(await screen.findByRole('button', { name: /Анна/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Ольга/ })).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Анна' })).not.toBeInTheDocument();
-    expect(screen.queryByLabelText('Район')).not.toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Фильтры' }));
-    expect(screen.getByLabelText('Район')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Фильтры' })).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: /Анна/ }));
     expect(screen.getByRole('heading', { name: 'Анна' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'К списку' })).toBeInTheDocument();

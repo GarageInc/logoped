@@ -1,4 +1,4 @@
-name: Deploy to GitHub Pages
+name: Redirect GitHub Pages to the cabinet
 
 on:
   push:
@@ -30,12 +30,11 @@ jobs:
       - name: Test
         run: bun run test
 
-      - name: Build
-        run: bun run build
-        env:
-          GITHUB_PAGES: '1'
-          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
-          VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
+      - name: Pack redirect
+        run: |
+          mkdir -p pages
+          cp github-pages/index.html pages/index.html
+          cp github-pages/404.html pages/404.html
 
       - name: Setup Pages
         uses: actions/configure-pages@v5
@@ -43,7 +42,7 @@ jobs:
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
         with:
-          path: './dist'
+          path: './pages'
 
   deploy:
     environment:

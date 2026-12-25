@@ -3,6 +3,7 @@ import {
   exportProfileJson,
   importProfileJson,
   loadProfile,
+  mergeAccountSnapshot,
   migrateProfileToAccount,
   rememberHistory,
   saveProfileCard,
@@ -47,11 +48,52 @@ describe('личный кабинет', () => {
     expect(importProfileJson('{"hello":true}')).toBe(false);
   });
 
-  it('перенос в аккаунт пока не делает', () => {
-    const result = migrateProfileToAccount('account-1');
+  it('без входа снимок в аккаунт не уходит', () => {
+    const result = migrateProfileToAccount('');
     expect(result.ok).toBe(false);
-    expect(result.reason).toBe('accounts-not-ready');
+    if (!result.ok) expect(result.reason).toBe('not-signed-in');
     expect(result.snapshot.version).toBe(1);
+  });
+
+  it('после входа отдаёт текущий снимок для переноса', () => {
+    saveProfileCard({ name: 'Мама', role: 'mama', city: 'Казань', contact: '' });
+    const result = migrateProfileToAccount('user-1');
+    expect(result.ok).toBe(true);
+    expect(result.snapshot.profile.name).toBe('Мама');
+  });
+
+  it('из аккаунта берёт более свежий снимок', () => {
+    saveProfileCard({ name: 'Локально', role: 'mama', city: 'Казань', contact: '' });
+    const local = loadProfile();
+    const remote = {
+      ...local,
+      updatedAt: local.updatedAt + 10,
+      profile: { ...local.profile, name: 'Из аккаунта' },
+    };
+    const merged = mergeAccountSnapshot(remote);
+    expect(merged.profile.name).toBe('Из аккаунта');
+    expect(loadProfile().profile.name).toBe('Из аккаунта');
+  });
+
+  it('сливает события из браузера и аккаунта', () => {
+    rememberHistory({ kind: 'note', title: 'Блокнот', detail: 'Локально', ref: 'notes', at: 10 });
+    const local = loadProfile();
+    const remote = {
+      ...local,
+      updatedAt: local.updatedAt + 10,
+      events: [
+        {
+          id: 'remote-lesson',
+          kind: 'lesson' as const,
+          title: 'Занятие MamaKabinet-abc12',
+          detail: 'Логопед',
+          at: 20,
+          ref: 'MamaKabinet-abc12',
+        },
+      ],
+    };
+    const merged = mergeAccountSnapshot(remote);
+    expect(merged.events.map((item) => item.ref).sort()).toEqual(['MamaKabinet-abc12', 'notes']);
   });
 
   it('повторная загрузка не переписывает старую историю', () => {

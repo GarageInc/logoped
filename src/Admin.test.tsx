@@ -152,6 +152,9 @@ describe('админка', () => {
         contact: 'tg:@mama',
         note: 'вечер',
         createdAt: '2026-12-23T10:00:00.000Z',
+        status: 'sent',
+        need: 'sit',
+
       },
     ]);
     adminListNannies.mockResolvedValue([
@@ -167,6 +170,10 @@ describe('админка', () => {
         checked: false,
         contact: 'tg:@nanny',
         createdAt: '2026-12-23T10:00:00.000Z',
+        kind: 'both',
+        available: true,
+        bindCode: 'МК-TEST01',
+
       },
     ]);
     const user = userEvent.setup();
@@ -179,8 +186,11 @@ describe('админка', () => {
     await user.click(screen.getByRole('button', { name: 'Заявки няням' }));
     expect(await screen.findByText('Мама Тест')).toBeInTheDocument();
     expect(screen.getByText('tg:@mama')).toBeInTheDocument();
+    expect(screen.getByText('Статус: Ушла специалисту')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Анкеты нянь' }));
     expect(await screen.findByText('Светлана')).toBeInTheDocument();
+    expect(screen.getByText('Няня-логопед')).toBeInTheDocument();
+    expect(screen.getByText('Код для бота: МК-TEST01')).toBeInTheDocument();
     expect(screen.getByText(/1-3 года/)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Поставить бейдж и показать в поиске' }));
     expect(adminSetNannyChecked).toHaveBeenCalledWith('nanny-1', true);
