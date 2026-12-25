@@ -11,6 +11,7 @@ import type {
   AdminVisitor,
 } from './adminApi';
 import { agesLabel, eventLabel, kindLabel, requestStatusLabel, roomTitle, scheduleLabel, visitorTitle, whenLabel } from './adminLabels';
+import { useDraft } from './drafts';
 import { staffRoleLabel } from './staff';
 import { VerifiedBadge } from './VerifiedBadge';
 
@@ -283,49 +284,57 @@ export function AdminStaffPanel({
   onSave: (input: { name: string; role: 'therapist' | 'staff'; city: string; about: string; contact: string }) => void;
   onToggle: (id: string, verified: boolean) => void;
 }) {
+  const [name, setName] = useDraft('adminStaffName', '');
+  const [role, setRole] = useDraft<'therapist' | 'staff'>('adminStaffRole', 'therapist');
+  const [city, setCity] = useDraft('adminStaffCity', '');
+  const [contact, setContact] = useDraft('adminStaffContact', '');
+  const [about, setAbout] = useDraft('adminStaffAbout', '');
   return (
     <div>
       <form
         className="admin-staff-form"
         onSubmit={(event) => {
           event.preventDefault();
-          const data = new FormData(event.currentTarget);
-          const name = String(data.get('name') ?? '').trim();
-          const role = String(data.get('role') ?? 'therapist') === 'staff' ? 'staff' : 'therapist';
-          if (!name) return;
+          const trimmed = name.trim();
+          const nextRole = role === 'staff' ? 'staff' : 'therapist';
+          if (!trimmed) return;
           onSave({
-            name,
-            role,
-            city: String(data.get('city') ?? '').trim(),
-            about: String(data.get('about') ?? '').trim(),
-            contact: String(data.get('contact') ?? '').trim(),
+            name: trimmed,
+            role: nextRole,
+            city: city.trim(),
+            about: about.trim(),
+            contact: contact.trim(),
           });
-          event.currentTarget.reset();
+          setName('');
+          setRole('therapist');
+          setCity('');
+          setContact('');
+          setAbout('');
         }}
       >
         <h2>Добавить человека</h2>
         <label className="field">
           Имя
-          <input name="name" maxLength={80} />
+          <input value={name} onChange={(event) => setName(event.target.value)} maxLength={80} />
         </label>
         <label className="field">
           Роль
-          <select name="role" defaultValue="therapist">
+          <select value={role} onChange={(event) => setRole(event.target.value === 'staff' ? 'staff' : 'therapist')}>
             <option value="therapist">Логопед</option>
             <option value="staff">Сотрудник</option>
           </select>
         </label>
         <label className="field">
           Город
-          <input name="city" maxLength={80} />
+          <input value={city} onChange={(event) => setCity(event.target.value)} maxLength={80} />
         </label>
         <label className="field">
           Контакт
-          <input name="contact" maxLength={80} />
+          <input value={contact} onChange={(event) => setContact(event.target.value)} maxLength={80} />
         </label>
         <label className="field">
           О человеке
-          <textarea name="about" maxLength={2000} />
+          <textarea value={about} onChange={(event) => setAbout(event.target.value)} maxLength={2000} />
         </label>
         <button type="submit" className="xp-btn is-primary">
           Сохранить карточку

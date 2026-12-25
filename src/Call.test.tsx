@@ -81,6 +81,15 @@ describe('созвон', () => {
     expect(screen.queryByRole('button', { name: 'Создать комнату' })).not.toBeInTheDocument();
   });
 
+  it('повторно открытый созвон показывает уже введённое имя', async () => {
+    const user = userEvent.setup();
+    const first = render(<CallPanel />);
+    await fillName(user);
+    first.unmount();
+    render(<CallPanel />);
+    expect(screen.getByLabelText('Как вас зовут')).toHaveValue('Мама');
+  });
+
   it('из кабинета созвон сначала просит только имя', () => {
     render(<CallPanel />);
     expect(screen.getByLabelText('Как вас зовут')).toBeInTheDocument();
@@ -128,6 +137,9 @@ describe('созвон', () => {
     expect(screen.getByLabelText('Чат занятия')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Упражнения' }));
     expect(screen.getByLabelText('Упражнения')).toBeInTheDocument();
+    expect(screen.getByLabelText(/Пример:/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Губы' }));
+    expect(screen.getByRole('heading', { name: 'Губы' })).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Сменить камеру' }));
     expect(getUserMedia).toHaveBeenCalledTimes(2);
     await user.click(screen.getByRole('button', { name: 'Завершить' }));
@@ -146,7 +158,7 @@ describe('созвон', () => {
     await user.click(screen.getByRole('button', { name: 'Войти' }));
     expect(await screen.findByText(/Звоним логопеду|Ждём логопеда/)).toBeInTheDocument();
     await vi.advanceTimersByTimeAsync(20000);
-    expect(screen.getByText(/Прямой созвон пока не соединился/)).toBeInTheDocument();
+    expect(await screen.findByText(/Прямой созвон пока не соединился/)).toBeInTheDocument();
   });
 
   it('на телефоне чат занятия открывается шторкой', async () => {

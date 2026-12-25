@@ -1,5 +1,6 @@
 import type { PointerEvent as ReactPointerEvent, ReactNode } from 'react';
 import type { WindowId } from './icons';
+import { raiseWindowOnMouseDown } from './WindowChrome';
 import { WindowTitle } from './WindowTitle';
 
 export type SessionWindowItem = {
@@ -56,10 +57,7 @@ export function SessionWindow({
               ? { left: 0, top: 0, width: '100%', height: '100%', zIndex: item.z }
               : { left: item.x, top: item.y, width: item.w, height: item.h, zIndex: item.z }
         }
-        onMouseDown={(event) => {
-          event.stopPropagation();
-          onOpen();
-        }}
+        onMouseDown={(event) => raiseWindowOnMouseDown(event, onOpen)}
       >
         {compact ? (
           <div className="compact-session-head">

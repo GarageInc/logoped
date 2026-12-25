@@ -13,7 +13,7 @@ export function restoreSpaRedirect() {
     sessionStorage.removeItem(REDIRECT_KEY);
     const url = new URL(saved);
     if (url.origin !== window.location.origin) return;
-    window.history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`);
+    window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`);
   } catch {
     sessionStorage.removeItem(REDIRECT_KEY);
   }

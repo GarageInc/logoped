@@ -31,6 +31,17 @@ import { PracticePanel } from './Practice';
 import { SessionWindow } from './SessionWindow';
 import { SupportWidget } from './Support';
 import { track, trackVisit } from './analytics';
+import {
+  applyOpenIds,
+  isHomeScreen,
+  isTypingTarget,
+  openIdsFromWindows,
+  pushScreenSnap,
+  readScreenSnap,
+  replaceScreenSnap,
+  startScreenHistory,
+  subscribeScreenSnap,
+} from './screenHistory';
 import { readSession } from './storage';
 
 function readLessonHost(room: string) {
@@ -58,6 +69,8 @@ export default function App() {
   const iconDrag = useRef<{ id: WindowId; dx: number; dy: number; moved: boolean } | null>(null);
   const skipIconClick = useRef(false);
   const stageRef = useRef<HTMLDivElement>(null);
+  const windowsRef = useRef(windows);
+  windowsRef.current = windows;
 
   useEffect(() => {
     const timer = window.setInterval(() => setClock(new Date()), 1000);
@@ -66,6 +79,20 @@ export default function App() {
 
   useEffect(() => {
     trackVisit();
+  }, []);
+
+  useEffect(() => startScreenHistory(), []);
+
+  useEffect(() => {
+    return subscribeScreenSnap((snap) => {
+      setLessonOpen(snap.lesson);
+      setCompactActive(snap.compactActive);
+      setMoreOpen(snap.moreOpen);
+      setStartOpen(snap.startOpen);
+      setWindows((list) => applyOpenIds(list, snap.openIds));
+      if (!snap.lesson) setCallLive(false);
+      if (snap.compactActive) setSelectedIcon(snap.compactActive);
+    });
   }, []);
 
   useEffect(() => {
@@ -108,17 +135,46 @@ export default function App() {
     const close = (event: MouseEvent) => {
       const target = event.target as HTMLElement | null;
       if (target?.closest('.start-menu, .start-btn')) return;
-      setStartOpen(false);
+      closeStartMenu();
     };
     window.addEventListener('mousedown', close);
     return () => window.removeEventListener('mousedown', close);
   }, [startOpen]);
+
+  const closeStartMenu = () => {
+    if (readScreenSnap().startOpen) window.history.back();
+    else setStartOpen(false);
+  };
+
+  const toggleStartMenu = () => {
+    if (readScreenSnap().startOpen) {
+      window.history.back();
+      return;
+    }
+    setStartOpen(true);
+    pushScreenSnap({ startOpen: true, moreOpen: false });
+  };
+
+  const toggleMoreMenu = () => {
+    if (readScreenSnap().moreOpen) {
+      window.history.back();
+      return;
+    }
+    setMoreOpen(true);
+    pushScreenSnap({ moreOpen: true, startOpen: false });
+  };
 
   const openWindow = useCallback((id: WindowId) => {
     if (id === 'nannies') track('open_nannies');
     if (id === 'call') track('open_call');
     if (id === 'chat') track('open_chat');
     if (id === 'call') {
+      pushScreenSnap({
+        lesson: true,
+        compactActive: id,
+        moreOpen: false,
+        startOpen: false,
+      });
       setLessonOpen(true);
       setStartOpen(false);
       setMoreOpen(false);
@@ -126,13 +182,19 @@ export default function App() {
       setCompactActive(id);
       return;
     }
-    setWindows((list) =>
-      raiseWindow(list, id).map((item) =>
-        item.id === 'nannies' && id === 'nannies' && !window.matchMedia(COMPACT_QUERY).matches
-          ? { ...item, maximized: true }
-          : item,
-      ),
+    const next = raiseWindow(windowsRef.current, id).map((item) =>
+      item.id === 'nannies' && id === 'nannies' && !window.matchMedia(COMPACT_QUERY).matches
+        ? { ...item, maximized: true }
+        : item,
     );
+    setWindows(next);
+    pushScreenSnap({
+      lesson: false,
+      compactActive: id,
+      moreOpen: false,
+      startOpen: false,
+      openIds: openIdsFromWindows(next),
+    });
     setStartOpen(false);
     setMoreOpen(false);
     setSelectedIcon(id);
@@ -140,12 +202,15 @@ export default function App() {
   }, []);
 
   const closeWindow = (id: WindowId) => {
-    setWindows((list) => list.map((item) => (item.id === id ? { ...item, open: false, maximized: false } : item)));
+    const next = windows.map((item) => (item.id === id ? { ...item, open: false, maximized: false } : item));
+    const fallback = next.find((item) => item.open && item.id !== id)?.id ?? 'cabinet';
+    setWindows(next);
+    pushScreenSnap({
+      openIds: openIdsFromWindows(next),
+      compactActive: compactActive === id ? fallback : compactActive,
+    });
     if (id === 'call') setCallLive(false);
-    if (compactActive === id) {
-      const fallback = windows.find((item) => item.open && item.id !== id)?.id ?? 'cabinet';
-      setCompactActive(fallback);
-    }
+    if (compactActive === id) setCompactActive(fallback);
   };
 
   const minimizeWindow = (id: WindowId) => {
@@ -240,9 +305,15 @@ export default function App() {
   }, []);
 
   const leaveLesson = useCallback(() => {
+    const snap = readScreenSnap();
+    if (snap.lesson && !openedWithInvite.current) {
+      window.history.back();
+      return;
+    }
     setLessonOpen(false);
     setCallLive(false);
     setCompactActive('cabinet');
+    replaceScreenSnap({ lesson: false, compactActive: 'cabinet', moreOpen: false, startOpen: false });
   }, []);
 
   const renderBody = (id: WindowId) => {
@@ -256,6 +327,29 @@ export default function App() {
     if (id === 'profile') return <ProfilePanel />;
     return <HelpPanel />;
   };
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      const snap = readScreenSnap();
+      if ((snap.lesson || lessonOpen) && openedWithInvite.current) {
+        event.preventDefault();
+        leaveLesson();
+        return;
+      }
+      if (lessonOpen) {
+        event.preventDefault();
+        leaveLesson();
+        return;
+      }
+      if (isHomeScreen(snap, compact)) return;
+      if (isTypingTarget(event.target) && !snap.moreOpen && !snap.startOpen && !snap.nannyDetail) return;
+      event.preventDefault();
+      window.history.back();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [compact, leaveLesson, lessonOpen]);
 
   if (lessonOpen) {
     return (
@@ -353,7 +447,7 @@ export default function App() {
 
       {compact && moreOpen && (
         <div className="mobile-more-layer">
-          <button type="button" className="mobile-more-backdrop" aria-label="Закрыть меню" onClick={() => setMoreOpen(false)} />
+          <button type="button" className="mobile-more-backdrop" aria-label="Закрыть меню" onClick={() => toggleMoreMenu()} />
           <div className="mobile-more" role="dialog" aria-label="Ещё программы">
             <p>Ещё</p>
             {PHONE_MORE.map((id) => (
@@ -395,7 +489,7 @@ export default function App() {
             type="button"
             className={moreOpen || PHONE_MORE.includes(compactActive) ? 'is-active' : ''}
             aria-expanded={moreOpen}
-            onClick={() => setMoreOpen((value) => !value)}
+            onClick={() => toggleMoreMenu()}
           >
             <span className="mobile-tab-more" aria-hidden="true">
               •••
@@ -405,7 +499,7 @@ export default function App() {
         </nav>
       ) : (
       <footer className="taskbar">
-        <button type="button" className="start-btn" aria-label="Пуск" onClick={() => setStartOpen((value) => !value)}>
+        <button type="button" className="start-btn" aria-label="Пуск" onClick={() => toggleStartMenu()}>
           <span className="start-flag" aria-hidden="true" />
           пуск
         </button>

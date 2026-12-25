@@ -270,6 +270,16 @@
   margin-bottom: 8px;
 }
 
+.lesson-practice-nav button.is-active {
+  background: var(--select);
+  color: #fff;
+}
+
+.lesson-practice .practice-demo canvas {
+  width: 100%;
+  height: 150px;
+}
+
 .lesson-bar {
   display: flex;
   flex-wrap: wrap;

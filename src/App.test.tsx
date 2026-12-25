@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { COMPACT_QUERY } from './compact';
@@ -81,8 +81,29 @@ describe('запуск кабинета', () => {
     await user.click(screen.getByRole('button', { name: 'Открыть созвон' }));
     expect(screen.getByRole('heading', { name: 'Созвон с логопедом' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Пуск' })).not.toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'В кабинет' }));
-    expect(screen.getByRole('button', { name: 'Пуск' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'На главную' }));
+    expect(await screen.findByRole('button', { name: 'Пуск' })).toBeInTheDocument();
+  });
+
+  it('назад и вперёд браузера возвращают экран созвона и рабочий стол', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(screen.getByRole('button', { name: 'Открыть созвон' }));
+    expect(screen.getByRole('heading', { name: 'Созвон с логопедом' })).toBeInTheDocument();
+    expect((window.history.state as { mamaScreen?: { lesson?: boolean } }).mamaScreen?.lesson).toBe(true);
+    window.history.back();
+    expect(await screen.findByRole('button', { name: 'Пуск' })).toBeInTheDocument();
+    window.history.forward();
+    expect(await screen.findByRole('heading', { name: 'Созвон с логопедом' })).toBeInTheDocument();
+  });
+
+  it('Esc с экрана созвона возвращает рабочий стол', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(screen.getByRole('button', { name: 'Открыть созвон' }));
+    expect(screen.getByRole('heading', { name: 'Созвон с логопедом' })).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+    expect(await screen.findByRole('button', { name: 'Пуск' })).toBeInTheDocument();
   });
 
   it('ссылка чата сразу открывает чат', () => {
@@ -122,6 +143,11 @@ describe('запуск кабинета', () => {
     expect(screen.queryByRole('heading', { name: 'Анна' })).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: /Анна/ }));
     expect(screen.getByRole('heading', { name: 'Анна' })).toBeInTheDocument();
+    window.history.back();
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /Анна/ })).toBeInTheDocument();
+      expect(screen.queryByRole('heading', { name: 'Анна' })).not.toBeInTheDocument();
+    });
     await user.click(screen.getByRole('button', { name: 'Ещё' }));
     expect(screen.getByRole('dialog', { name: 'Ещё программы' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /Telegram/ })).toHaveAttribute('href', 'https://t.me/idea_elina');

@@ -7,10 +7,10 @@ alwaysApply: true
 
 Код пишет человек, который будет читать и сопровождать. Один файл держит одну ответственность.
 
-Общее выноси сразу: localStorage в `src/storage.ts`, PeerJS-ошибки и поиск соединения в `src/p2p.ts`, вид чата в `src/ChatWidgets.tsx`.
+Общее выноси сразу: localStorage в `src/storage.ts`, черновики полей в `src/drafts.ts`, историю экранов в `src/screenHistory.ts`, PeerJS-ошибки и поиск соединения в `src/p2p.ts`, вид чата в `src/ChatWidgets.tsx`.
 
 Не копируй чтение хранилища, хелперы комнаты и ленту сообщений в Созвон и Чат.
 
 Имя файла не должно отличаться от соседнего модуля только регистром.
 
-Пример: реакция в созвоне и в чате рисуется одним `ChatReactions`. Рядом с `nannies.ts` панель лежит в `NannySearch.tsx`.
+Пример: реакция в созвоне и в чате рисуется одним `ChatReactions`. Рядом с `nannies.ts` панель лежит в `NannySearch.tsx`. Пример упражнения лежит в `PracticeExample.tsx`, позы рта в `practicePose.ts`.

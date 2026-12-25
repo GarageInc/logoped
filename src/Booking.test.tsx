@@ -43,6 +43,33 @@ describe('запись к логопеду', () => {
     expect(screen.getByText(/Город: Казань/)).toBeInTheDocument();
   });
 
+  it('повторно открытая запись показывает уже введённые имя и контакт', async () => {
+    const user = userEvent.setup();
+    const first = render(<BookingPanel />);
+    await user.type(screen.getByLabelText('Имя'), 'Мама');
+    await user.type(screen.getByLabelText('Телефон или Telegram'), 'tg:@mama');
+    first.unmount();
+    render(<BookingPanel />);
+    expect(screen.getByLabelText('Имя')).toHaveValue('Мама');
+    expect(screen.getByLabelText('Телефон или Telegram')).toHaveValue('tg:@mama');
+  });
+
+  it('повторно открытая запись показывает город, время и что беспокоит', async () => {
+    const user = userEvent.setup();
+    const first = render(<BookingPanel />);
+    await user.click(screen.getByRole('button', { name: 'Остальное можно заполнить позже' }));
+    await user.clear(screen.getByLabelText('Город'));
+    await user.type(screen.getByLabelText('Город'), 'Москва');
+    await user.type(screen.getByLabelText('Когда удобно'), 'будни вечером');
+    await user.type(screen.getByLabelText('Что беспокоит'), 'звук Р');
+    first.unmount();
+    render(<BookingPanel />);
+    await user.click(screen.getByRole('button', { name: 'Остальное можно заполнить позже' }));
+    expect(screen.getByLabelText('Город')).toHaveValue('Москва');
+    expect(screen.getByLabelText('Когда удобно')).toHaveValue('будни вечером');
+    expect(screen.getByLabelText('Что беспокоит')).toHaveValue('звук Р');
+  });
+
   it('с облаком запись уходит команде', async () => {
     shared.value = true;
     submitBooking.mockResolvedValue(true);

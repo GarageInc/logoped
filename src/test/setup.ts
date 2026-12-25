@@ -6,6 +6,7 @@ afterEach(() => {
   cleanup();
   localStorage.clear();
   sessionStorage.clear();
+  window.history.replaceState({}, '', '/');
   vi.unstubAllEnvs();
 });
 
@@ -25,6 +26,7 @@ Object.defineProperty(window, 'matchMedia', {
 
 HTMLMediaElement.prototype.play = vi.fn().mockResolvedValue(undefined);
 HTMLElement.prototype.scrollTo = vi.fn();
+HTMLCanvasElement.prototype.getContext = vi.fn(() => null);
 
 if (typeof navigator.clipboard?.writeText === 'function') {
   vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue(undefined);

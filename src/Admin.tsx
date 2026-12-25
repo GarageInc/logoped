@@ -27,6 +27,8 @@ import {
   type AdminVisitor,
 } from './adminApi';
 import { makeStaffId } from './backend';
+import { useDraft } from './drafts';
+import { pushScreenSnap, readScreenSnap, replaceScreenSnap, startScreenHistory, subscribeScreenSnap } from './screenHistory';
 import {
   AdminActivity,
   AdminBookings,
@@ -55,12 +57,27 @@ const EMPTY_OVERVIEW: AdminOverviewData = {
 };
 
 export default function AdminApp() {
-  const [email, setEmail] = useState('');
+  const [email, setEmail] = useDraft('adminEmail', '');
   const [password, setPassword] = useState('');
   const [sessionEmail, setSessionEmail] = useState('');
   const [status, setStatus] = useState(adminConfigured() ? '' : 'Админка работает только когда задано облако.');
   const [busy, setBusy] = useState(false);
-  const [tab, setTab] = useState<AdminTab>('overview');
+  const [tab, setTabState] = useState<AdminTab>(() => {
+    const saved = readScreenSnap().adminTab;
+    return saved === 'requests' ||
+      saved === 'bookings' ||
+      saved === 'nannies' ||
+      saved === 'staff' ||
+      saved === 'chats' ||
+      saved === 'visitors' ||
+      saved === 'activity'
+      ? saved
+      : 'overview';
+  });
+  const setTab = (next: AdminTab) => {
+    setTabState(next);
+    pushScreenSnap({ adminTab: next });
+  };
   const [overview, setOverview] = useState<AdminOverviewData>(EMPTY_OVERVIEW);
   const [requests, setRequests] = useState<AdminRequest[]>([]);
   const [bookings, setBookings] = useState<AdminBooking[]>([]);
@@ -72,6 +89,41 @@ export default function AdminApp() {
   const [visitors, setVisitors] = useState<AdminVisitor[]>([]);
   const [events, setEvents] = useState<AdminEvent[]>([]);
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => startScreenHistory(), []);
+
+  useEffect(() => {
+    replaceScreenSnap({ adminTab: tab });
+  }, []);
+
+  useEffect(() => {
+    return subscribeScreenSnap((snap) => {
+      const next = snap.adminTab;
+      if (
+        next === 'overview' ||
+        next === 'requests' ||
+        next === 'bookings' ||
+        next === 'nannies' ||
+        next === 'staff' ||
+        next === 'chats' ||
+        next === 'visitors' ||
+        next === 'activity'
+      ) {
+        setTabState(next);
+      }
+    });
+  }, []);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      if ((readScreenSnap().adminTab ?? 'overview') === 'overview') return;
+      event.preventDefault();
+      window.history.back();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
 
   const loadAll = async () => {
     setLoading(true);

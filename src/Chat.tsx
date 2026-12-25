@@ -38,16 +38,33 @@ import {
   type Peer,
 } from './p2p';
 import { isLessonRoom } from './rooms';
-import { readLocal, writeLocal } from './storage';
+import { readDraft, rememberName, rememberedName, useDraft, writeDraft } from './drafts';
+import { writeLocal } from './storage';
 
 const NAME_KEY = 'mama-chat-name';
 
 export function ChatPanel() {
   const invited = inviteFromLocation();
-  const [role, setRole] = useState<ChatRole>(invited.role);
-  const [name, setName] = useState(() => clipChatName(readLocal(NAME_KEY) ?? ''));
-  const [room, setRoom] = useState(invited.room);
-  const [draft, setDraft] = useState('');
+  const savedChatRole = readDraft<ChatRole | ''>('chatRole', '');
+  const [role, setRoleState] = useState<ChatRole>(
+    invited.room ? invited.role : savedChatRole === 'guest' || savedChatRole === 'host' ? savedChatRole : invited.role,
+  );
+  const [name, setNameState] = useState(() => clipChatName(rememberedName()));
+  const [room, setRoomState] = useState(() => invited.room || readDraft('chatRoom', ''));
+  const [draft, setDraft] = useDraft('chatDraft', '');
+  const setRole = (value: ChatRole) => {
+    setRoleState(value);
+    if (!invited.room) writeDraft('chatRole', value);
+  };
+  const setName = (value: string) => {
+    const next = clipChatName(value);
+    setNameState(next);
+    rememberName(next);
+  };
+  const setRoom = (value: string) => {
+    setRoomState(value);
+    if (!invited.room) writeDraft('chatRoom', value);
+  };
   const [status, setStatus] = useState('');
   const [live, setLive] = useState(false);
   const [joined, setJoined] = useState(false);

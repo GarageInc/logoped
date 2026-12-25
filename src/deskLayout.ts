@@ -18,7 +18,7 @@ export const WINDOW_META: Record<WindowId, { title: string; label: string; w: nu
   nannies: { title: 'Няни и логопеды', label: 'Няни', w: 780, h: 640 },
   call: { title: 'Созвон с логопедом', label: 'Созвон', w: 720, h: 520 },
   chat: { title: 'Чат', label: 'Чат', w: 520, h: 500 },
-  practice: { title: 'Упражнения', label: 'Упражнения', w: 520, h: 380 },
+  practice: { title: 'Упражнения', label: 'Упражнения', w: 680, h: 560 },
   booking: { title: 'Запись', label: 'Запись', w: 420, h: 540 },
   notes: { title: 'Задание.txt - Блокнот', label: 'Блокнот', w: 420, h: 340 },
   profile: { title: 'Личный кабинет', label: 'Моё', w: 520, h: 560 },

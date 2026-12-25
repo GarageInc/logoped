@@ -54,7 +54,8 @@ import {
 import { isCompactViewport } from './compact';
 import { isLessonRoom, isStoredChatRoom } from './rooms';
 import { rememberHistory } from './profileStore';
-import { readLocal, readSession, writeLocal, writeSession } from './storage';
+import { readDraft, rememberName, rememberedName, useDraft, writeDraft } from './drafts';
+import { readSession, writeLocal, writeSession } from './storage';
 
 export function CallPanel({
   invite = false,
@@ -70,25 +71,40 @@ export function CallPanel({
   const storedRoom = readSession('logoped-call-room');
   const restoredRole =
     invited && storedRoom === invited && (storedRole === 'therapist' || storedRole === 'patient') ? storedRole : null;
-  const [role, setRole] = useState<CallRole>(
-    invite && restoredRole !== 'therapist' ? 'patient' : (restoredRole ?? (invite ? 'patient' : 'therapist')),
+  const savedRole = readDraft<CallRole | ''>('callRole', '');
+  const [role, setRoleState] = useState<CallRole>(
+    invite && restoredRole !== 'therapist'
+      ? 'patient'
+      : (restoredRole ?? (invite ? 'patient' : savedRole === 'patient' || savedRole === 'therapist' ? savedRole : 'therapist')),
   );
-  const [name, setName] = useState(() => readLocal('logoped-name') ?? '');
-  const [room, setRoom] = useState(invited);
+  const [name, setNameState] = useState(() => rememberedName());
+  const [room, setRoomState] = useState(() => invited || readDraft('callRoom', ''));
+  const setRole = (value: CallRole) => {
+    setRoleState(value);
+    if (!invite) writeDraft('callRole', value);
+  };
+  const setName = (value: string) => {
+    setNameState(value);
+    rememberName(value);
+  };
+  const setRoom = (value: string) => {
+    setRoomState(value);
+    if (!invited) writeDraft('callRoom', value);
+  };
   const [status, setStatus] = useState('');
   const [preview, setPreview] = useState(false);
   const [facing, setFacing] = useState<CameraFacing>('user');
   const [chatOpen, setChatOpen] = useState(() => !isCompactViewport());
   const [practiceOpen, setPracticeOpen] = useState(false);
   const [inCall, setInCall] = useState(false);
-  const [zoomLink, setZoomLink] = useState(clinic.zoomUrl);
+  const [zoomLink, setZoomLink] = useDraft('zoomLink', clinic.zoomUrl);
   const [showFallback, setShowFallback] = useState(false);
   const [localStream, setLocalStream] = useState<MediaStream | null>(null);
   const [remotes, setRemotes] = useState<RemoteTile[]>([]);
   const [micOn, setMicOn] = useState(true);
   const [camOn, setCamOn] = useState(true);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
-  const [draft, setDraft] = useState('');
+  const [draft, setDraft] = useDraft('callChatDraft', '');
   const [floatReact, setFloatReact] = useState('');
 
   const localVideo = useRef<HTMLVideoElement>(null);
@@ -875,7 +891,7 @@ export function CallPanel({
       });
       const url = new URL(window.location.href);
       url.searchParams.set('room', roomName);
-      window.history.replaceState(null, '', url);
+      window.history.replaceState(window.history.state, '', url);
       void pullChat();
       window.clearInterval(pollRef.current);
       if (shared) {
@@ -965,7 +981,7 @@ export function CallPanel({
     writeSession('logoped-call-room', next);
     const url = new URL(window.location.href);
     url.searchParams.set('room', next);
-    window.history.replaceState(null, '', url);
+    window.history.replaceState(window.history.state, '', url);
     setStatus('Комната создана. Скопируйте ссылку и отправьте ученикам.');
   };
 

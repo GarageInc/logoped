@@ -94,6 +94,17 @@ describe('админка', () => {
     expect(document.querySelector('meta[name="robots"]')).toHaveAttribute('content', 'noindex, nofollow');
   });
 
+  it('повторно открытый вход показывает почту и пустой пароль', async () => {
+    const user = userEvent.setup();
+    const first = render(<AdminApp />);
+    await user.type(await screen.findByLabelText('Почта'), 'team@example.com');
+    await user.type(screen.getByLabelText('Пароль'), 'secret-pass');
+    first.unmount();
+    render(<AdminApp />);
+    expect(await screen.findByLabelText('Почта')).toHaveValue('team@example.com');
+    expect(screen.getByLabelText('Пароль')).toHaveValue('');
+  });
+
   it('пустые поля не отправляет', async () => {
     const user = userEvent.setup();
     render(<AdminApp />);
@@ -196,6 +207,10 @@ describe('админка', () => {
     expect(adminSetNannyChecked).toHaveBeenCalledWith('nanny-1', true);
     await user.click(screen.getByRole('button', { name: 'Персонал' }));
     expect(await screen.findByText('Ирина')).toBeInTheDocument();
+    await user.type(screen.getByLabelText('Имя'), 'Новый логопед');
+    await user.click(screen.getByRole('button', { name: 'Сводка' }));
+    await user.click(screen.getByRole('button', { name: 'Персонал' }));
+    expect(await screen.findByLabelText('Имя')).toHaveValue('Новый логопед');
     await user.click(screen.getByRole('button', { name: 'Поставить бейдж проверки' }));
     expect(adminSetStaffVerified).toHaveBeenCalledWith('staff-1', true);
     await user.click(screen.getByRole('button', { name: 'Переписка' }));
@@ -205,5 +220,7 @@ describe('админка', () => {
     expect(screen.queryByText('visitor-secret')).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Что делали на сайте' }));
     expect(await screen.findByText('Открыли поиск няни')).toBeInTheDocument();
+    window.history.back();
+    expect(await screen.findByText('Вернувшийся посетитель')).toBeInTheDocument();
   });
 });

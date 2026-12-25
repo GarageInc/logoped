@@ -23,6 +23,8 @@ import {
   type NannyKind,
   type Schedule,
 } from './nannies';
+import { rememberName, rememberedCity, rememberedContact, rememberedName, useDraft, writeDraft } from './drafts';
+import { pushScreenSnap, readScreenSnap, startScreenHistory, subscribeScreenSnap } from './screenHistory';
 import { SavedNote } from './SavedNote';
 import { VerifiedBadge } from './VerifiedBadge';
 import { rememberHistory } from './profileStore';
@@ -36,40 +38,48 @@ export function NanniesPanel() {
   const [nannies, setNannies] = useState<Nanny[]>(() => allNannies());
   const [sharedNannies, setSharedNannies] = useState<Nanny[]>([]);
   const shared = backendConfigured();
-  const [requestNeed, setRequestNeed] = useState<CareNeed>('sit');
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [tab, setTab] = useState<'list' | 'post'>('list');
-  const [requestName, setRequestName] = useState('');
-  const [requestContact, setRequestContact] = useState('');
-  const [requestCity, setRequestCity] = useState(DEFAULT_CITY);
-  const [requestNote, setRequestNote] = useState('');
+  const [requestNeed, setRequestNeed] = useDraft<CareNeed>('requestNeed', 'sit');
+  const [selectedId, setSelectedId] = useState<string | null>(() => readScreenSnap().nannyId);
+  const [tab, setTab] = useState<'list' | 'post'>(() => readScreenSnap().nannyTab);
+  const [requestName, setRequestNameState] = useState(() => rememberedName());
+  const [requestContact, setRequestContactState] = useState(() => rememberedContact());
+  const [requestCity, setRequestCityState] = useState(() => rememberedCity(DEFAULT_CITY));
+  const [requestNote, setRequestNote] = useDraft('requestNote', '');
   const [requestMore, setRequestMore] = useState(false);
   const [requestSaved, setRequestSaved] = useState('');
-  const [postName, setPostName] = useState('');
-  const [postCity, setPostCity] = useState(DEFAULT_CITY);
-  const [postDistrict, setPostDistrict] = useState(UNSPECIFIED_DISTRICT);
-  const [postRate, setPostRate] = useState('450');
-  const [postAbout, setPostAbout] = useState('');
-  const [postContact, setPostContact] = useState('');
-  const [postAges, setPostAges] = useState<ChildAge[]>(['1-3']);
-  const [postSchedule, setPostSchedule] = useState<Schedule[]>(['day']);
+  const [postName, setPostName] = useDraft('postName', '');
+  const [postCity, setPostCity] = useDraft('postCity', DEFAULT_CITY);
+  const [postDistrict, setPostDistrict] = useDraft('postDistrict', UNSPECIFIED_DISTRICT);
+  const [postRate, setPostRate] = useDraft('postRate', '450');
+  const [postAbout, setPostAbout] = useDraft('postAbout', '');
+  const [postContact, setPostContact] = useDraft('postContact', '');
+  const [postAges, setPostAges] = useDraft<ChildAge[]>('postAges', ['1-3']);
+  const [postSchedule, setPostSchedule] = useDraft<Schedule[]>('postSchedule', ['day']);
   const [postMore, setPostMore] = useState(false);
   const [postSaved, setPostSaved] = useState('');
   const [postCopy, setPostCopy] = useState('');
   const [savedBind, setSavedBind] = useState(() => readLocal('mama-nanny-bind') || '');
-  const [postKind, setPostKind] = useState<NannyKind>('nanny');
+  const [postKind, setPostKind] = useDraft<NannyKind>('postKind', 'nanny');
+  const setRequestName = (value: string) => {
+    setRequestNameState(value);
+    rememberName(value);
+  };
+  const setRequestContact = (value: string) => {
+    setRequestContactState(value);
+    writeDraft('contact', value);
+  };
+  const setRequestCity = (value: string) => {
+    setRequestCityState(value);
+    writeDraft('city', value);
+  };
   const compact = useCompact();
-  const [detailOpen, setDetailOpen] = useState(false);
+  const [detailOpen, setDetailOpen] = useState(() => readScreenSnap().nannyDetail);
   const selected = nannies.find((item) => item.id === selectedId) ?? nannies[0] ?? null;
 
   useEffect(() => {
     setRequestSaved('');
     setRequestMore(false);
-    if (selected?.city) setRequestCity(selected.city);
-    if (selected?.kind === 'therapist') setRequestNeed('lesson');
-    else if (selected?.kind === 'both') setRequestNeed('both');
-    else setRequestNeed('sit');
-  }, [selected?.id, selected?.city, selected?.kind]);
+  }, [selected?.id]);
 
   useEffect(() => {
     let alive = true;
@@ -87,6 +97,46 @@ export function NanniesPanel() {
     if (!compact || !detailOpen || !selectedId) return;
     if (!nannies.some((item) => item.id === selectedId)) setDetailOpen(false);
   }, [compact, detailOpen, nannies, selectedId]);
+
+  useEffect(() => startScreenHistory(), []);
+
+  useEffect(() => {
+    return subscribeScreenSnap((snap) => {
+      setTab(snap.nannyTab);
+      setSelectedId(snap.nannyId);
+      setDetailOpen(snap.nannyDetail);
+    });
+  }, []);
+
+  const openNannyTab = (next: 'list' | 'post') => {
+    if (next === tab) return;
+    setTab(next);
+    if (next === 'list' && readScreenSnap().nannyTab === 'post') {
+      window.history.back();
+      return;
+    }
+    pushScreenSnap({ nannyTab: next, nannyDetail: false });
+  };
+
+  const openNannyCard = (nanny: Nanny) => {
+    setSelectedId(nanny.id);
+    setRequestSaved('');
+    if (nanny.kind === 'therapist') setRequestNeed('lesson');
+    else if (nanny.kind === 'both') setRequestNeed('both');
+    else setRequestNeed('sit');
+    if (compact) {
+      setDetailOpen(true);
+      pushScreenSnap({ nannyTab: 'list', nannyId: nanny.id, nannyDetail: true });
+    }
+  };
+
+  const closeNannyCard = () => {
+    if (readScreenSnap().nannyDetail) {
+      window.history.back();
+      return;
+    }
+    setDetailOpen(false);
+  };
 
   const sendRequest = async () => {
     if (!selected) return;
@@ -224,10 +274,10 @@ export function NanniesPanel() {
   return (
     <div className="nanny-panel">
       <div className="tab-row">
-        <button type="button" className={tab === 'list' ? 'is-active' : ''} onClick={() => setTab('list')}>
+        <button type="button" className={tab === 'list' ? 'is-active' : ''} onClick={() => openNannyTab('list')}>
           Список
         </button>
-        <button type="button" className={tab === 'post' ? 'is-active' : ''} onClick={() => setTab('post')}>
+        <button type="button" className={tab === 'post' ? 'is-active' : ''} onClick={() => openNannyTab('post')}>
           Оставить анкету
         </button>
       </div>
@@ -344,11 +394,7 @@ export function NanniesPanel() {
                   <button
                     type="button"
                     className={selected?.id === nanny.id ? 'is-active' : ''}
-                    onClick={() => {
-                      setSelectedId(nanny.id);
-                      setRequestSaved('');
-                      if (compact) setDetailOpen(true);
-                    }}
+                    onClick={() => openNannyCard(nanny)}
                   >
                     <strong>{nanny.name}</strong>
                     <VerifiedBadge checked={nanny.checked} demo={nanny.demo} />
@@ -363,7 +409,7 @@ export function NanniesPanel() {
             {selected && (!compact || detailOpen) && (
               <div className="panel nanny-card">
                 {compact && (
-                  <button type="button" className="xp-btn nanny-back" onClick={() => setDetailOpen(false)}>
+                  <button type="button" className="xp-btn nanny-back" onClick={() => closeNannyCard()}>
                     К списку
                   </button>
                 )}

@@ -30,6 +30,15 @@ afterEach(() => {
 });
 
 describe('чат', () => {
+  it('повторно открытый чат показывает уже введённое имя', async () => {
+    const user = userEvent.setup();
+    const first = render(<ChatPanel />);
+    await user.type(screen.getByLabelText('Имя в чате'), 'Мама');
+    first.unmount();
+    render(<ChatPanel />);
+    expect(screen.getByLabelText('Имя в чате')).toHaveValue('Мама');
+  });
+
   it('без имени не входит', async () => {
     const user = userEvent.setup();
     render(<ChatPanel />);

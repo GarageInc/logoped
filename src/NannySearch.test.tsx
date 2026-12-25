@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { COMPACT_QUERY } from './compact';
@@ -77,6 +77,19 @@ describe('панель нянь', () => {
     await user.click(screen.getByRole('button', { name: 'Сохранить текст заявки' }));
     expect(screen.getByText('Укажите имя и как с вами связаться.')).toBeInTheDocument();
     expect(localStorage.getItem('mama-nanny-request-demo-anna')).toBeNull();
+  });
+
+  it('повторно открытая заявка показывает уже введённые имя и контакт', async () => {
+    const user = userEvent.setup();
+    const first = render(<NanniesPanel />);
+    await screen.findByRole('heading', { name: 'Анна' });
+    await user.type(screen.getByLabelText('Ваше имя'), 'Мама');
+    await user.type(screen.getByLabelText('Телефон или Telegram'), 'tg:@mama');
+    first.unmount();
+    render(<NanniesPanel />);
+    await screen.findByRole('heading', { name: 'Анна' });
+    expect(screen.getByLabelText('Ваше имя')).toHaveValue('Мама');
+    expect(screen.getByLabelText('Телефон или Telegram')).toHaveValue('tg:@mama');
   });
 
   it('без облака заявка остаётся в браузере', async () => {
@@ -195,6 +208,20 @@ describe('панель нянь', () => {
     expect(screen.getByRole('heading', { name: 'Анна' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'К списку' })).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'К списку' }));
+    expect(await screen.findByRole('button', { name: /Анна/ })).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Анна' })).not.toBeInTheDocument();
+  });
+
+  it('назад в браузере с карточки возвращает список', async () => {
+    mockCompactScreen();
+    const user = userEvent.setup();
+    render(<NanniesPanel />);
+    await user.click(await screen.findByRole('button', { name: /Анна/ }));
+    expect(screen.getByRole('heading', { name: 'Анна' })).toBeInTheDocument();
+    window.history.back();
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /Анна/ })).toBeInTheDocument();
+      expect(screen.queryByRole('heading', { name: 'Анна' })).not.toBeInTheDocument();
+    });
   });
 });

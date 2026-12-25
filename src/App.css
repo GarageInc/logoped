@@ -386,6 +386,51 @@ a:focus-visible {
   color: #fff;
 }
 
+.practice-demo {
+  margin: 8px 0;
+}
+
+.practice-demo canvas {
+  display: block;
+  width: min(100%, 420px);
+  height: 200px;
+  background: #f3efe0;
+  border: 1px solid #c8c4b4;
+}
+
+.practice-demo figcaption {
+  margin-top: 6px;
+  font-weight: 700;
+}
+
+.practice-demo-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 8px 0;
+}
+
+.split-main ol {
+  margin: 8px 0 0;
+  padding-left: 20px;
+}
+
+.split-main ol button,
+.lesson-practice ol button {
+  background: transparent;
+  border: 0;
+  padding: 2px 0;
+  text-align: left;
+  cursor: pointer;
+  color: inherit;
+}
+
+.split-main ol button.is-active,
+.lesson-practice ol button.is-active {
+  color: #003399;
+  font-weight: 700;
+}
+
 .field {
   display: grid;
   gap: 4px;
@@ -1032,6 +1077,26 @@ fieldset.field {
   .nanny-split,
   .nanny-filters {
     grid-template-columns: 1fr;
+  }
+
+  .split-nav {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    border-right: 0;
+    border-bottom: 1px solid #d4d0c8;
+  }
+
+  .split-nav button,
+  .practice-demo-actions .xp-btn,
+  .split-main ol button,
+  .lesson-practice ol button {
+    min-height: 44px;
+  }
+
+  .practice-demo canvas {
+    width: 100%;
+    height: 180px;
   }
 
   .nanny-list {

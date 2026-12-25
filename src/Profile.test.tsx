@@ -35,6 +35,20 @@ describe('окно личного кабинета', () => {
     expect(localStorage.getItem('mama-profile')).toContain('Элина');
   });
 
+  it('повторно открытая карточка показывает имя, почту без пароля', async () => {
+    const user = userEvent.setup();
+    const first = render(<ProfilePanel />);
+    await user.type(screen.getByLabelText('Имя'), 'Элина');
+    await user.type(screen.getByLabelText('Почта'), 'mama@example.com');
+    await user.type(screen.getByLabelText('Пароль'), 'secret-pass');
+    first.unmount();
+    render(<ProfilePanel />);
+    expect(screen.getByLabelText('Имя')).toHaveValue('Элина');
+    expect(localStorage.getItem('mama-drafts')).toContain('Элина');
+    expect(screen.getByLabelText('Почта')).toHaveValue('mama@example.com');
+    expect(screen.getByLabelText('Пароль')).toHaveValue('');
+  });
+
   it('показывает уже записанную историю', () => {
     rememberHistory({
       kind: 'booking',

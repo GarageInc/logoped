@@ -176,7 +176,7 @@ export function CallLobby({
             </>
           )}
           <button type="button" className="xp-btn" onClick={onLeave}>
-            В кабинет
+            На главную
           </button>
         </div>
         {!invite && (

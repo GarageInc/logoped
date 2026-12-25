@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { track } from './analytics';
 import { backendConfigured, submitBooking } from './backend';
 import { copyText } from './clipboard';
+import { rememberName, rememberedCity, rememberedContact, rememberedName, useDraft, writeDraft } from './drafts';
 import { LocalOnlyNote } from './LocalOnlyNote';
 import { DEFAULT_CITY } from './nannies';
 import { rememberHistory } from './profileStore';
@@ -11,13 +12,25 @@ const BOOKING_KEY = 'logoped-booking';
 
 export function BookingPanel() {
   const shared = backendConfigured();
-  const [name, setName] = useState('');
-  const [contact, setContact] = useState('');
-  const [city, setCity] = useState(DEFAULT_CITY);
-  const [when, setWhen] = useState('');
-  const [note, setNote] = useState('');
+  const [name, setNameState] = useState(() => rememberedName());
+  const [contact, setContactState] = useState(() => rememberedContact());
+  const [city, setCityState] = useState(() => rememberedCity(DEFAULT_CITY));
+  const [when, setWhen] = useDraft('bookingWhen', '');
+  const [note, setNote] = useDraft('bookingNote', '');
   const [saved, setSaved] = useState(() => readLocal(BOOKING_KEY) ?? '');
   const [more, setMore] = useState(false);
+  const setName = (value: string) => {
+    setNameState(value);
+    rememberName(value);
+  };
+  const setContact = (value: string) => {
+    setContactState(value);
+    writeDraft('contact', value);
+  };
+  const setCity = (value: string) => {
+    setCityState(value);
+    writeDraft('city', value);
+  };
   const canCopy = saved.includes('Контакт:') && !saved.includes('Заявку отправили команде');
 
   const submit = async () => {

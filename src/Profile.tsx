@@ -10,6 +10,7 @@ import {
 } from './accountApi';
 import { track } from './analytics';
 import { copyText } from './clipboard';
+import { readDraft, rememberName, rememberedCity, rememberedContact, rememberedName, useDraft, writeDraft } from './drafts';
 import {
   exportProfileJson,
   importProfileJson,
@@ -17,6 +18,7 @@ import {
   mergeAccountSnapshot,
   migrateProfileToAccount,
   profileRoleLabel,
+  isProfileRole,
   saveProfileCard,
   type ProfileRole,
 } from './profileStore';
@@ -32,23 +34,42 @@ function formatWhen(at: number) {
 export function ProfilePanel() {
   const initial = useMemo(() => loadProfile(), []);
   const [snapshot, setSnapshot] = useState(initial);
-  const [name, setName] = useState(initial.profile.name);
-  const [role, setRole] = useState<ProfileRole>(initial.profile.role);
-  const [city, setCity] = useState(initial.profile.city);
-  const [contact, setContact] = useState(initial.profile.contact);
+  const [name, setNameState] = useState(() => rememberedName() || initial.profile.name);
+  const [role, setRoleState] = useState<ProfileRole>(() => {
+    const saved = readDraft('profileRole', initial.profile.role);
+    return isProfileRole(saved) ? saved : initial.profile.role;
+  });
+  const [city, setCityState] = useState(() => rememberedCity(initial.profile.city));
+  const [contact, setContactState] = useState(() => rememberedContact() || initial.profile.contact);
   const [status, setStatus] = useState('');
-  const [email, setEmail] = useState('');
+  const [email, setEmail] = useDraft('accountEmail', '');
   const [password, setPassword] = useState('');
+  const setName = (value: string) => {
+    setNameState(value);
+    rememberName(value);
+  };
+  const setRole = (value: ProfileRole) => {
+    setRoleState(value);
+    writeDraft('profileRole', value);
+  };
+  const setCity = (value: string) => {
+    setCityState(value);
+    writeDraft('city', value);
+  };
+  const setContact = (value: string) => {
+    setContactState(value);
+    writeDraft('contact', value);
+  };
   const [accountEmail, setAccountEmail] = useState('');
   const [more, setMore] = useState(false);
 
   const refresh = () => {
     const next = loadProfile();
     setSnapshot(next);
-    setName(next.profile.name);
-    setRole(next.profile.role);
-    setCity(next.profile.city);
-    setContact(next.profile.contact);
+    setNameState(next.profile.name);
+    setRoleState(next.profile.role);
+    setCityState(next.profile.city);
+    setContactState(next.profile.contact);
   };
 
   const syncCloud = async (accountId: string) => {
